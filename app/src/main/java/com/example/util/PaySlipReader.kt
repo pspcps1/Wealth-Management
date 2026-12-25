@@ -31,7 +31,7 @@ object PaySlipReader {
         val lines = text.lowercase(Locale.ENGLISH).lines().map { it.replace(Regex("""\s+"""), " ") }
         // Match the first amount next to a recognised label. Ignore annual/YTD and employer fields.
         fun amount(labels: String): Double? {
-            val field = Regex("""\b(?:$labels)\b(?: \(?(?:monthly|rs\.?|inr|₹)\)?)?\s*[:=-]?\s*(?:₹|rs\.?|inr)?\s*([0-9][\d,]*(?:\.\d{1,2})?)(?![\d.])""")
+            val field = Regex("""\b(?:$labels)(?=\s|[:=₹-]|$)(?: \(?(?:monthly|rs\.?|inr|₹)\)?)?\s*[:=-]?\s*(?:₹|rs\.?|inr)?\s*([0-9][\d,]*(?:\.\d{1,2})?)(?![\d.])""")
             return lines.filterNot { "ytd" in it || "year to date" in it || "annual" in it }
                 .mapNotNull { line ->
                     val match = field.find(line) ?: return@mapNotNull null

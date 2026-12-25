@@ -73,7 +73,8 @@ class WealthReviewTest {
         assertEquals(1040.0, tax(1276000.0).newRegime.tax, .01)
         assertEquals(312000.0, tax(2475000.0).newRegime.tax, .01)
         assertEquals(0.0, tax(550000.0).oldRegime.tax, .01)
-        assertEquals(143000.0, tax(1125000.0).oldRegime.tax, .01)
+        // After ₹50,000 standard deduction, the old slabs give 12,500 + 100,000 + 22,500 before cess.
+        assertEquals(140400.0, tax(1125000.0).oldRegime.tax, .01)
     }
 
     @Test fun taxUsesActualCreditsAndNeverCountsPrincipal() {

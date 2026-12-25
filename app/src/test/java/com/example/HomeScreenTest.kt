@@ -10,7 +10,9 @@ import com.example.data.repository.PortfolioRepository
 import com.example.ui.navigation.MainAppContainer
 import com.example.ui.theme.WealthTrackerTheme
 import com.example.util.FinancialPrivacyManager
-import com.github.takahirom.roborazzi.captureRoboImage
+import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Bitmap
+import java.io.File
 import java.time.YearMonth
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -50,7 +52,10 @@ class HomeScreenTest {
         FinancialPrivacyManager.setAmountsVisible(true)
         ui.setContent { WealthTrackerTheme { MainAppContainer() } }
         ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
-        ui.onRoot().captureRoboImage(filePath = "build/reports/home.png")
+        val capture = ui.onRoot().captureToImage().asAndroidBitmap()
+        File("build/reports/home.png").apply { parentFile?.mkdirs() }.outputStream().use {
+            check(capture.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
         ui.onNodeWithText("Returns").performClick()
         ui.onNodeWithText("Investment returns").assertIsDisplayed()
         ui.onNodeWithText("Income").performClick()
