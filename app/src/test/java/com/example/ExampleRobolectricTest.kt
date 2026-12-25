@@ -25,8 +25,8 @@ class ExampleRobolectricTest {
     val profileRepo = com.example.data.repository.UserProfileRepository(context)
     
     val initialProfile = profileRepo.userProfile.value
-    assertEquals("Prakash Seervi", initialProfile.name)
-    assertEquals("PS", initialProfile.initials)
+    assertEquals("Me", initialProfile.name)
+    assertEquals("M", initialProfile.initials)
 
     profileRepo.updateProfile(
         name = "Alex Vance",

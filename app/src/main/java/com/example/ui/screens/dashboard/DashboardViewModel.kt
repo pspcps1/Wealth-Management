@@ -181,7 +181,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.getAllRecurringCashFlows()
             ) { snapshots, views, categories, assets, flows ->
                 DashboardDataBundle(snapshots, views, categories, assets, flows)
-            }.collect { bundle ->
+            }.combine(db.portfolioDao().getAllValues()) { bundle, _ -> bundle }
+                .combine(db.expenseDao().getAllExpenses()) { bundle, _ -> bundle }
+                .collect { bundle ->
                 val snapshots = bundle.snapshots
                 val views = bundle.views
                 val categories = bundle.categories
@@ -483,7 +485,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
     fun refreshDashboardCalculations() {
+        refreshJob?.cancel()
         val state = _uiState.value
         val snapId = state.selectedSnapshotId
         val view = state.selectedView
@@ -505,7 +510,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             _uiState.update { it.copy(isLoading = true) }
 
             val summary = repository.calculatePortfolioSummary(snapId, view, state.selectedTimeRange)

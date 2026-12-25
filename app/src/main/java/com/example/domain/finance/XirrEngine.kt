@@ -5,6 +5,8 @@ import com.example.data.local.entity.AssetMonthlyValueEntity
 import com.example.data.local.entity.MonthlySnapshotEntity
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.YearMonth
+import com.example.data.local.entity.IncomeReceipt
 import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.Locale
@@ -19,16 +21,15 @@ object XirrEngine {
         historicalValues: List<AssetMonthlyValueEntity>,
         snapshots: List<MonthlySnapshotEntity>,
         currentValue: Double,
-        asOfSnapshotId: String? = null
+        asOfSnapshotId: String? = null,
+        receipts: List<IncomeReceipt> = emptyList()
     ): AssetXirrSummary {
-        val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
+        val sortedSnapshots = snapshots.filter { asOfSnapshotId == null || it.id <= asOfSnapshotId }.sortedWith(compareBy({ it.year }, { it.month }))
         val valuesBySnapshot = historicalValues.associateBy { it.snapshotId }
 
-        val activeSnapshot = sortedSnapshots.lastOrNull { asOfSnapshotId == null || it.id <= asOfSnapshotId }
-            ?: sortedSnapshots.lastOrNull()
-        val currentEvalDate = activeSnapshot?.let {
-            "${it.year}-${String.format("%02d", it.month)}-28"
-        } ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val currentEvalDate = (asOfSnapshotId ?: sortedSnapshots.lastOrNull()?.id)?.let {
+            minOf(YearMonth.parse(it).atEndOfMonth(), LocalDate.now()).toString()
+        } ?: LocalDate.now().toString()
 
         // Determine effective start date
         val firstSnapshotWithValue = sortedSnapshots.firstOrNull { snap ->
@@ -38,7 +39,7 @@ object XirrEngine {
 
         val effectiveStartDate = when {
             asset.investmentDate.isNotBlank() -> asset.investmentDate
-            firstSnapshotWithValue != null -> "${firstSnapshotWithValue.year}-${String.format("%02d", firstSnapshotWithValue.month)}-01"
+            firstSnapshotWithValue != null -> "${firstSnapshotWithValue.id}-01"
             else -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(asset.createdAt))
         }
 
@@ -59,33 +60,25 @@ object XirrEngine {
 
         // 2. Subsequent monthly flows
         var previousInvested = initialInvested
+        val income = receipts.filter { it.assetId == asset.id && it.receivedDate in effectiveStartDate..currentEvalDate }
         sortedSnapshots.forEach { snap ->
-            // Only consider snapshots up to the current active evaluation snapshot
-            if (asOfSnapshotId != null && snap.id > asOfSnapshotId) return@forEach
-
-            val snapDate = "${snap.year}-${String.format("%02d", snap.month)}-05"
-            // Skip if on or before initial investment date
-            if (snapDate <= effectiveStartDate) return@forEach
-
             val v = valuesBySnapshot[snap.id] ?: return@forEach
-
-            if (v.contributions > 0) {
-                cashFlows.add(CashFlowItem(date = snapDate, amount = -v.contributions))
-            } else if (v.withdrawals > 0) {
-                cashFlows.add(CashFlowItem(date = snapDate, amount = v.withdrawals))
-            } else if (v.investedAmount > 0 && previousInvested > 0) {
+            if (snap.id < effectiveStartDate.take(7)) return@forEach
+            val date = maxOf(effectiveStartDate, minOf("${snap.id}-05", currentEvalDate))
+            val paid = income.filter { it.receivedDate.startsWith(snap.id) }.sumOf { it.principal }
+            val alreadyInOpening = snap.id == effectiveStartDate.take(7) &&
+                v.investedAmount == initialInvested && v.contributions == initialInvested
+            if (v.contributions > 0 && !alreadyInOpening) cashFlows += CashFlowItem(date, -v.contributions)
+            if (v.withdrawals > paid) cashFlows += CashFlowItem(date, v.withdrawals - paid)
+            if (v.contributions == 0.0 && v.withdrawals == 0.0 && paid == 0.0 && v.investedAmount > 0) {
                 val delta = v.investedAmount - previousInvested
-                if (delta > 10.0) { // New capital added
-                    cashFlows.add(CashFlowItem(date = snapDate, amount = -delta))
-                } else if (delta < -10.0) { // Capital withdrawn
-                    cashFlows.add(CashFlowItem(date = snapDate, amount = -delta))
-                }
+                if (kotlin.math.abs(delta) >= .005) cashFlows += CashFlowItem(date, -delta)
             }
-
-            if (v.investedAmount > 0) {
-                previousInvested = v.investedAmount
-            }
+            if (v.investedAmount > 0) previousInvested = v.investedAmount
         }
+        income.forEach { cashFlows += CashFlowItem(it.receivedDate, it.gross + it.principal) }
+        cashFlows.sortBy { it.date }
+        val distributions = cashFlows.filter { it.amount > 0 }.sumOf { it.amount }
 
         // 3. Terminal Inflow (Current Market Value)
         if (currentValue > 0) {
@@ -102,7 +95,7 @@ object XirrEngine {
         }
 
         val totalOutflows = cashFlows.filter { it.amount < 0 }.sumOf { -it.amount }
-        val absoluteGain = currentValue - totalOutflows
+        val absoluteGain = currentValue + distributions - totalOutflows
         val returnPercentage = if (totalOutflows > 0) (absoluteGain / totalOutflows) * 100.0 else null
 
         val xirrResult = FinanceCalculators.calculateXirr(cashFlows)
@@ -131,7 +124,7 @@ object XirrEngine {
         val combinedFlows = mutableListOf<CashFlowItem>()
         assetXirrSummaries.forEach { summary ->
             // Take all outflows and intermediate flows (everything except terminal value)
-            val nonTerminal = summary.cashFlows.filter { it.amount < 0 }
+            val nonTerminal = if (summary.currentValue > 0) summary.cashFlows.dropLast(1) else summary.cashFlows
             combinedFlows.addAll(nonTerminal)
         }
         val totalCurrentVal = assetXirrSummaries.sumOf { it.currentValue }

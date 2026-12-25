@@ -1,6 +1,7 @@
 package com.example.util
 
-import android.content.Context
+import java.time.YearMonth
+import kotlinx.coroutines.flow.first
 import com.example.data.local.entity.AssetEntity
 import com.example.data.local.entity.AssetMonthlyValueEntity
 import com.example.data.local.entity.CategoryEntity
@@ -31,10 +32,31 @@ data class ImportPreview(
 
 object SnapshotImporter {
 
+    private fun validate(root: JSONObject): String {
+        val month = YearMonth.parse(root.getString("snapshotId"))
+        require(month.year in 1900..2100) { "Invalid snapshot month" }
+        val rows = root.optJSONArray("holdings") ?: JSONArray()
+        val flows = root.optJSONArray("recurringSips") ?: JSONArray()
+        require(rows.length() + flows.length() > 0) { "Empty snapshot" }
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            require(row.getString("name").isNotBlank() && row.getString("categoryId").isNotBlank())
+            val value = row.getDouble("currentValue")
+            val cost = row.optDouble("investedAmount", value)
+            require(value >= 0 && cost >= 0 && value.isFinite() && cost.isFinite()) { "Invalid holding amount" }
+        }
+        for (i in 0 until flows.length()) {
+            val row = flows.getJSONObject(i)
+            val amount = row.getDouble("monthlyAmount")
+            require(row.getString("name").isNotBlank() && amount >= 0 && amount.isFinite())
+        }
+        return month.toString()
+    }
+
     fun parsePreview(jsonString: String): ImportPreview? {
         return try {
             val root = JSONObject(jsonString.trim())
-            val snapshotId = root.optString("snapshotId", "2026-08")
+            val snapshotId = validate(root)
             val snapshotLabel = root.optString("snapshotLabel", snapshotId)
             val totalValue = root.optDouble("totalPortfolioValue", 0.0)
             
@@ -46,7 +68,7 @@ object SnapshotImporter {
                 val h = holdingsArray.getJSONObject(i)
                 val name = h.optString("name", "Holding")
                 val curVal = h.optDouble("currentValue", 0.0)
-                samples.add("$name (₹${Math.round(curVal)})")
+                samples.add("$name (${com.example.ui.components.CurrencyFormatter.formatInr(curVal)})")
             }
 
             ImportPreview(
@@ -68,149 +90,137 @@ object SnapshotImporter {
     ): ImportResult {
         return try {
             val root = JSONObject(jsonString.trim())
-            val snapshotId = root.optString("snapshotId", "").ifEmpty { "2026-08" }
-            val snapshotLabel = root.optString("snapshotLabel", snapshotId)
-            val totalPortfolioValue = root.optDouble("totalPortfolioValue", 0.0)
+            repository.transaction {
+                val snapshotId = validate(root)
+                val snapshotLabel = root.optString("snapshotLabel", snapshotId)
+                val totalPortfolioValue = root.optDouble("totalPortfolioValue", 0.0)
 
-            // Parse year and month
-            val parts = snapshotId.split("-")
-            val year = parts.getOrNull(0)?.toIntOrNull() ?: 2026
-            val month = parts.getOrNull(1)?.toIntOrNull() ?: 8
+                // Parse year and month
+                val parts = snapshotId.split("-")
+                val year = parts[0].toInt()
+                val month = parts[1].toInt()
 
-            // 1. Ensure snapshot entity exists
-            val existingSnap = repository.getSnapshotById(snapshotId)
-            if (existingSnap == null) {
-                repository.saveSnapshot(
-                    MonthlySnapshotEntity(
-                        id = snapshotId,
-                        year = year,
-                        month = month,
-                        notes = "Imported from JSON on ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}",
-                        updatedAt = System.currentTimeMillis()
+                // 1. Ensure snapshot entity exists
+                val existingSnap = repository.getSnapshotById(snapshotId)
+                if (existingSnap == null) {
+                    repository.saveSnapshot(
+                        MonthlySnapshotEntity(
+                            id = snapshotId,
+                            year = year,
+                            month = month,
+                            notes = "Imported from JSON on ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}",
+                            updatedAt = System.currentTimeMillis()
+                        )
                     )
-                )
-            }
-
-            // Ensure standard categories exist
-            repository.ensureDefaults()
-            val existingCategories = repository.getAllCategoriesList().associateBy { it.id }.toMutableMap()
-
-            // 2. Process Holdings
-            val holdingsArray = root.optJSONArray("holdings") ?: JSONArray()
-            val existingAssets = repository.getAllAssetsList().toMutableList()
-            val valuesToSave = mutableListOf<AssetMonthlyValueEntity>()
-            var importedHoldingsCount = 0
-
-            for (i in 0 until holdingsArray.length()) {
-                val h = holdingsArray.getJSONObject(i)
-                val rawCatId = h.optString("categoryId", "other").trim().lowercase()
-                val name = h.optString("name", "").trim()
-                if (name.isEmpty()) continue
-
-                val investedAmount = h.optDouble("investedAmount", 0.0)
-                val currentValue = h.optDouble("currentValue", investedAmount)
-                val status = h.optString("status", "ACTIVE")
-                val investmentDate = h.optString("investmentDate", "")
-
-                // Map or create category if not exists
-                val categoryId = if (existingCategories.containsKey(rawCatId)) {
-                    rawCatId
-                } else {
-                    // Create dynamic category
-                    val newCat = CategoryEntity(
-                        id = rawCatId,
-                        name = rawCatId.replace("_", " ").replaceFirstChar { it.uppercase() },
-                        colorHex = "#3B82F6",
-                        iconName = "account_balance_wallet",
-                        groupType = "INVESTMENT",
-                        orderIndex = existingCategories.size + 1
-                    )
-                    repository.saveCategory(newCat)
-                    existingCategories[rawCatId] = newCat
-                    rawCatId
                 }
 
-                // Check if asset already exists by name (case-insensitive) or category
-                var matchedAsset = existingAssets.firstOrNull { it.name.equals(name, ignoreCase = true) }
-                if (matchedAsset == null) {
-                    val newAsset = AssetEntity(
-                        name = name,
-                        categoryId = categoryId,
-                        initialInvestedAmount = investedAmount,
-                        investmentDate = investmentDate,
-                        status = status
-                    )
-                    val generatedId = repository.saveAsset(newAsset)
-                    matchedAsset = newAsset.copy(id = generatedId)
-                    existingAssets.add(matchedAsset)
-                } else {
-                    // Update initialInvestedAmount if needed
-                    if (investedAmount > 0 && matchedAsset.initialInvestedAmount <= 0) {
-                        val updatedAsset = matchedAsset.copy(initialInvestedAmount = investedAmount, categoryId = categoryId)
-                        repository.saveAsset(updatedAsset)
-                        matchedAsset = updatedAsset
+                // Ensure standard categories exist
+                repository.ensureDefaults()
+                val existingCategories = repository.getAllCategoriesList().associateBy { it.id }.toMutableMap()
+
+                // 2. Process Holdings
+                val holdingsArray = root.optJSONArray("holdings") ?: JSONArray()
+                val existingAssets = repository.getAllAssetsList().toMutableList()
+                val owners = repository.portfolioDao.investors().first().map { it.id }.toSet()
+                val previous = repository.getValuesBySnapshotList(snapshotId).associateBy { it.assetId }
+                val seen = mutableSetOf<Long>()
+                val valuesToSave = mutableListOf<AssetMonthlyValueEntity>()
+                var importedHoldingsCount = 0
+
+                for (i in 0 until holdingsArray.length()) {
+                    val h = holdingsArray.getJSONObject(i)
+                    val rawCatId = h.optString("categoryId", "other").trim().lowercase()
+                    val name = h.optString("name", "").trim()
+                    if (name.isEmpty()) continue
+
+                    val investedAmount = h.optDouble("investedAmount", 0.0)
+                    val currentValue = h.optDouble("currentValue", investedAmount)
+                    val status = h.optString("status", "ACTIVE")
+                    val investmentDate = h.optString("investmentDate", "")
+
+                    // Map or create category if not exists
+                    val categoryId = if (existingCategories.containsKey(rawCatId)) {
+                        rawCatId
+                    } else {
+                        // Create dynamic category
+                        val newCat = CategoryEntity(
+                            id = rawCatId,
+                            name = rawCatId.replace("_", " ").replaceFirstChar { it.uppercase() },
+                            colorHex = "#3B82F6",
+                            iconName = "account_balance_wallet",
+                            groupType = "INVESTMENT",
+                            orderIndex = existingCategories.size + 1
+                        )
+                        repository.saveCategory(newCat)
+                        existingCategories[rawCatId] = newCat
+                        rawCatId
                     }
+
+                    val owner = h.optString("ownerId", "self")
+                    require(owner in owners) { "Unknown profile. Restore a full backup to import family profiles." }
+                    val candidates = existingAssets.filter {
+                        it.ownerId == owner && it.categoryId == categoryId && it.name.trim().equals(name, true)
+                    }
+                    val match = candidates.find { it.id == h.optLong("assetId", -1L) } ?: candidates.singleOrNull()
+                    require(match != null || candidates.isEmpty()) { "Multiple holdings named $name. Check their IDs." }
+                    val id = if (match == null) {
+                        val asset = AssetEntity(ownerId = owner, name = name, categoryId = categoryId, status = status,
+                            initialInvestedAmount = investedAmount, investmentDate = investmentDate.ifBlank { "$snapshotId-01" })
+                        val newId = repository.saveAsset(asset)
+                        existingAssets.add(asset.copy(id = newId))
+                        newId
+                    } else match.id
+                    require(seen.add(id)) { "Repeated holding $name. No changes applied." }
+                    val current = previous[id] ?: AssetMonthlyValueEntity(id, snapshotId, 0.0)
+                    valuesToSave += current.copy(value = currentValue,
+                        investedAmount = h.optDouble("investedAmount", current.investedAmount),
+                        contributions = h.optDouble("contributions", current.contributions),
+                        withdrawals = h.optDouble("withdrawals", current.withdrawals),
+                        notes = current.notes.replace(Regex("""Auto-copied from \d{4}-\d{2}"""), "").trim())
+                    importedHoldingsCount++
                 }
 
-                // Prepare monthly value entity
-                valuesToSave.add(
-                    AssetMonthlyValueEntity(
-                        assetId = matchedAsset.id,
-                        snapshotId = snapshotId,
-                        value = currentValue,
-                        investedAmount = investedAmount,
-                        contributions = 0.0,
-                        withdrawals = 0.0,
-                        notes = ""
-                    )
+                if (valuesToSave.isNotEmpty()) {
+                    repository.saveAssetValues(valuesToSave)
+                }
+
+                // 3. Process Recurring Cash Flows (SIPs, Salary, Meal Coupon)
+                val sipsArray = root.optJSONArray("recurringSips") ?: JSONArray()
+                val existingFlows = repository.getAllRecurringCashFlowsList()
+                val seenFlows = mutableSetOf<Pair<String, String>>()
+                var importedSipsCount = 0
+
+                for (i in 0 until sipsArray.length()) {
+                    val s = sipsArray.getJSONObject(i)
+                    val sipName = s.optString("name", "").trim()
+                    if (sipName.isEmpty()) continue
+
+                    val type = s.optString("type", "SIP")
+                    val monthlyAmount = s.optDouble("monthlyAmount", 0.0)
+                    val startMonth = s.optString("startMonth", snapshotId)
+                    val endMonth = if (s.has("endMonth") && !s.isNull("endMonth")) s.optString("endMonth") else null
+                    val isActive = s.optBoolean("isActive", true)
+
+                    require(seenFlows.add(type to sipName.lowercase())) { "Repeated recurring item $sipName" }
+                    val matches = existingFlows.filter { it.type == type && it.name.trim().equals(sipName, true) }
+                    require(matches.size <= 1) { "Multiple recurring items named $sipName" }
+                    val old = matches.singleOrNull() ?: RecurringCashFlowEntity(name = sipName, type = type, startMonth = startMonth)
+                    if (old.notes.startsWith("Payroll/")) continue
+                    repository.saveRecurringCashFlow(old.copy(monthlyAmount = monthlyAmount,
+                        startMonth = startMonth, endMonth = endMonth, isActive = isActive))
+                    importedSipsCount++
+                }
+
+                ImportResult(
+                    success = true,
+                    message = "Successfully imported $importedHoldingsCount holdings & $importedSipsCount recurring flows into $snapshotLabel ($snapshotId).",
+                    snapshotId = snapshotId,
+                    snapshotLabel = snapshotLabel,
+                    holdingsCount = importedHoldingsCount,
+                    sipsCount = importedSipsCount,
+                    totalValue = if (totalPortfolioValue > 0) totalPortfolioValue else valuesToSave.sumOf { it.value }
                 )
-                importedHoldingsCount++
             }
-
-            if (valuesToSave.isNotEmpty()) {
-                repository.saveAssetValues(valuesToSave)
-            }
-
-            // 3. Process Recurring Cash Flows (SIPs, Salary, Meal Coupon)
-            val sipsArray = root.optJSONArray("recurringSips") ?: JSONArray()
-            val existingFlows = repository.getAllRecurringCashFlowsList()
-            var importedSipsCount = 0
-
-            for (i in 0 until sipsArray.length()) {
-                val s = sipsArray.getJSONObject(i)
-                val sipName = s.optString("name", "").trim()
-                if (sipName.isEmpty()) continue
-
-                val type = s.optString("type", "SIP")
-                val monthlyAmount = s.optDouble("monthlyAmount", 0.0)
-                val startMonth = s.optString("startMonth", "2025-01")
-                val endMonth = if (s.has("endMonth") && !s.isNull("endMonth")) s.optString("endMonth") else null
-                val isActive = s.optBoolean("isActive", true)
-
-                // Match existing by name
-                val existing = existingFlows.firstOrNull { it.name.equals(sipName, ignoreCase = true) }
-                val entity = RecurringCashFlowEntity(
-                    id = existing?.id ?: 0,
-                    name = sipName,
-                    type = type,
-                    monthlyAmount = monthlyAmount,
-                    startMonth = startMonth,
-                    endMonth = endMonth,
-                    isActive = isActive
-                )
-                repository.saveRecurringCashFlow(entity)
-                importedSipsCount++
-            }
-
-            ImportResult(
-                success = true,
-                message = "Successfully imported $importedHoldingsCount holdings & $importedSipsCount recurring flows into $snapshotLabel ($snapshotId).",
-                snapshotId = snapshotId,
-                snapshotLabel = snapshotLabel,
-                holdingsCount = importedHoldingsCount,
-                sipsCount = importedSipsCount,
-                totalValue = if (totalPortfolioValue > 0) totalPortfolioValue else valuesToSave.sumOf { it.value }
-            )
         } catch (e: Exception) {
             ImportResult(
                 success = false,

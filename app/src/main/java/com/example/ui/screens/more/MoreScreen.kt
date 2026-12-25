@@ -458,12 +458,7 @@ fun MoreScreen(
     }
 
     if (showInvestmentImportDialog && portfolioViewModel != null) {
-        com.example.ui.screens.portfolio.InvestmentImportDialog(
-            onDismiss = { showInvestmentImportDialog = false },
-            onImportConfirmed = { statement, targetSnapshotId, updateExisting ->
-                portfolioViewModel.importInvestmentStatement(statement, targetSnapshotId, updateExisting)
-            }
-        )
+        com.example.ui.screens.portfolio.InvestmentImportDialog(portfolioViewModel, { showInvestmentImportDialog = false })
     }
 }
 

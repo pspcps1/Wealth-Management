@@ -1,6 +1,9 @@
 package com.example.domain.engine
 
 import com.example.data.local.entity.*
+import com.example.domain.finance.IncomeSchedule
+import com.example.domain.finance.amountDue
+import java.time.YearMonth
 import com.example.domain.model.*
 import com.example.ui.components.CurrencyFormatter
 import com.example.util.GoalTagHelper
@@ -41,6 +44,7 @@ object ReportingAnalyticsEngine {
     ): ComprehensiveAnalyticsPack {
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
         val targetSnap = sortedSnapshots.find { it.id == periodBId } ?: sortedSnapshots.lastOrNull()
+        val period = targetSnap?.let { YearMonth.of(it.year, it.month) } ?: YearMonth.now()
         val baselineSnap = resolveBaselineSnapshot(sortedSnapshots, targetSnap, timeGranularity, periodAId)
 
         val currentValues = targetSnap?.let { allValuesBySnapshot[it.id].orEmpty() }.orEmpty()
@@ -119,7 +123,8 @@ object ReportingAnalyticsEngine {
             categories = categories,
             assets = assets,
             currentValues = currentValues,
-            recurringFlows = recurringFlows
+            recurringFlows = recurringFlows,
+            period = period
         )
 
         val monthlyActiveSips = recurringFlows
@@ -138,12 +143,14 @@ object ReportingAnalyticsEngine {
         )
 
         // 3. DEBT ENGINE
-        val activeRecFlows = recurringFlows.filter { it.isActive }
+        val payouts = assets.filter { it.status == "ACTIVE" }.flatMap { IncomeSchedule.payouts(it, period) }
+        val activeRecFlows = recurringFlows.filterNot { it.type == "INTEREST_PAYOUT" && it.notes.startsWith("Auto-synced") }
+            .map { it.copy(monthlyAmount = it.amountDue(period.toString())) }
         val recurringSummary = RecurringCashFlowSummary(
             totalActiveSipAmount = activeRecFlows.filter { it.type == "SIP" || it.type == "RECURRING_INVESTMENT" || it.type == "PPF_EPF_CONTRIBUTION" }.sumOf { it.monthlyAmount },
             totalActiveRdAmount = activeRecFlows.filter { it.type == "RD" }.sumOf { it.monthlyAmount },
-            totalActiveInterestPayout = activeRecFlows.filter { it.type == "INTEREST_PAYOUT" }.sumOf { it.monthlyAmount },
-            totalActivePrincipalPayout = activeRecFlows.filter { it.type == "PRINCIPAL_PAYOUT" }.sumOf { it.monthlyAmount },
+            totalActiveInterestPayout = payouts.sumOf { it.net } + activeRecFlows.filter { it.type == "INTEREST_PAYOUT" }.sumOf { it.monthlyAmount },
+            totalActivePrincipalPayout = payouts.sumOf { it.principal } + activeRecFlows.filter { it.type == "PRINCIPAL_PAYOUT" }.sumOf { it.monthlyAmount },
             totalActiveSalary = activeRecFlows.filter { it.type == "SALARY" }.sumOf { it.monthlyAmount },
             totalActiveMealCoupon = activeRecFlows.filter { it.type == "MEAL_COUPON" }.sumOf { it.monthlyAmount },
             totalActiveOtherInflows = activeRecFlows.filter { it.type == "OTHER" }.sumOf { it.monthlyAmount },
@@ -489,7 +496,8 @@ object ReportingAnalyticsEngine {
         categories: List<CategoryEntity>,
         assets: List<AssetEntity>,
         currentValues: List<AssetMonthlyValueEntity>,
-        recurringFlows: List<RecurringCashFlowEntity>
+        recurringFlows: List<RecurringCashFlowEntity>,
+        period: YearMonth
     ): PortfolioDeepDiveReport {
         val catById = categories.associateBy { it.id }
         val valByAssetId = currentValues.associateBy { it.assetId }
@@ -503,7 +511,7 @@ object ReportingAnalyticsEngine {
 
         for (asset in assets.filter { it.status == "ACTIVE" && it.categoryId != "money_lent" }) {
             val snap = valByAssetId[asset.id]
-            val curVal = (snap?.value ?: asset.initialInvestedAmount).coerceAtLeast(0.0)
+            val curVal = (snap?.value ?: 0.0).coerceAtLeast(0.0)
             if (curVal <= 0.0) continue
 
             val costBasis = (snap?.investedAmount?.takeIf { it > 0.0 }
@@ -531,9 +539,7 @@ object ReportingAnalyticsEngine {
             val roi = if (costBasis > 0.0) (gain / costBasis) * 100.0 else 0.0
             val months = estimateHoldingMonths(asset.investmentDate)
             val isLongTerm = months >= 12.0
-            val annualYieldIncome = if (asset.interestRate > 0.0 && asset.payoutFrequency != "NONE") {
-                curVal * (asset.interestRate / 100.0)
-            } else 0.0
+            val annualYieldIncome = IncomeSchedule.payouts(asset, period, period.plusMonths(11)).sumOf { it.gross }
 
             holdings.add(
                 HoldingPerformanceItem(
@@ -584,11 +590,11 @@ object ReportingAnalyticsEngine {
             )
         }
 
-        val recurringPayoutsMonthly = recurringFlows
-            .filter { it.isActive && (it.type == "INTEREST_PAYOUT" || it.type == "PRINCIPAL_PAYOUT") }
-            .sumOf { it.monthlyAmount }
-        val holdingYieldMonthly = holdings.sumOf { it.dividendOrInterestIncome } / 12.0
-        val effectiveMonthlyDividendInterest = maxOf(recurringPayoutsMonthly, holdingYieldMonthly)
+        val manual = recurringFlows.filter { it.type == "INTEREST_PAYOUT" && !it.notes.startsWith("Auto-synced") }
+        val effectiveMonthlyDividendInterest = assets.filter { it.status == "ACTIVE" }
+            .flatMap { IncomeSchedule.payouts(it, period) }.sumOf { it.gross } + manual.sumOf { it.amountDue(period.toString()) }
+        val annualInterest = holdings.sumOf { it.dividendOrInterestIncome } +
+            (0L..11L).sumOf { offset -> manual.sumOf { it.amountDue(period.plusMonths(offset).toString()) } }
 
         val sortedByGain = holdings.sortedByDescending { it.unrealizedGain }
         val topContributors = sortedByGain.filter { it.unrealizedGain > 0.0 }.take(5)
@@ -599,7 +605,7 @@ object ReportingAnalyticsEngine {
 
         return PortfolioDeepDiveReport(
             performance = basePerf,
-            dividendAndInterestIncomeAnnual = effectiveMonthlyDividendInterest * 12.0,
+            dividendAndInterestIncomeAnnual = annualInterest,
             dividendAndInterestIncomeMonthly = effectiveMonthlyDividendInterest,
             assetClassAllocations = assetClassSlices,
             geographyAllocations = geoSlices,

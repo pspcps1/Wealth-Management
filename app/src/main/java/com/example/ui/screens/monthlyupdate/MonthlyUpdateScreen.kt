@@ -46,11 +46,21 @@ import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.data.local.entity.Investor
+import com.example.ui.screens.home.Amount
+import com.example.ui.screens.home.Choice
+import com.example.ui.screens.home.Hint
+import com.example.ui.screens.home.amount
+import com.example.ui.screens.home.input
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MonthlyUpdateScreen(
     viewModel: MonthlyUpdateViewModel,
+    person: Investor? = null,
+    people: List<Investor> = listOf(Investor()),
+    onSelectMonth: (String) -> Unit = {},
     onNavigateBack: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -74,7 +84,7 @@ fun MonthlyUpdateScreen(
     }
 
     val currentTotal = remember(state.assetEntries) {
-        state.assetEntries.sumOf { it.enteredValue.toDoubleOrNull() ?: 0.0 }
+        state.assetEntries.sumOf { it.currentValueDouble }
     }
     val previousTotal = remember(state.assetEntries) {
         state.assetEntries.sumOf { it.previousValue }
@@ -134,7 +144,7 @@ fun MonthlyUpdateScreen(
 
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = "Monthly Entry",
+                                text = person?.let { "Entry · ${it.name}" } ?: "Monthly Entry",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                                 fontWeight = FontWeight.Bold,
                                 color = HighDensityTextPrimary,
@@ -1152,7 +1162,7 @@ fun MonthlyUpdateScreen(
         MonthPickerBottomSheet(
             snapshots = state.snapshots,
             selectedSnapshotId = state.selectedSnapshotId,
-            onSnapshotSelected = { viewModel.selectSnapshot(it) },
+            onSnapshotSelected = { viewModel.selectSnapshot(it); onSelectMonth(it) },
             onCreateSnapshot = { y, m -> viewModel.createNewSnapshot(y, m) },
             onDeleteSnapshot = { viewModel.deleteSnapshot(it) },
             onDismiss = { showMonthPicker = false }
@@ -1215,12 +1225,12 @@ fun MonthlyUpdateScreen(
             mutableStateOf(editingAsset?.investmentDate?.ifEmpty { defaultStartDate } ?: defaultStartDate)
         }
         var initialAmount by remember(editingAsset) {
-            mutableStateOf(existingEntry?.enteredValue?.filter { it.isDigit() } ?: "")
+            mutableStateOf(existingEntry?.enteredValue ?: "")
         }
         var initialInvested by remember(editingAsset) {
             mutableStateOf(
-                if (editingAsset != null && editingAsset.initialInvestedAmount > 0) editingAsset.initialInvestedAmount.toLong().toString()
-                else existingEntry?.enteredInvested?.filter { it.isDigit() } ?: ""
+                if (editingAsset != null && editingAsset.initialInvestedAmount > 0) editingAsset.initialInvestedAmount.input()
+                else existingEntry?.enteredInvested ?: ""
             )
         }
         var expandAdvancedYield by remember(editingAsset) {
@@ -1240,6 +1250,13 @@ fun MonthlyUpdateScreen(
         var assetPayoutFrequency by remember(editingAsset) {
             mutableStateOf(editingAsset?.payoutFrequency ?: "NONE")
         }
+        var owner by remember(editingAsset) { mutableStateOf(editingAsset?.ownerId ?: person?.id ?: "self") }
+        var face by remember(editingAsset) { mutableStateOf(editingAsset?.faceValue?.input().orEmpty()) }
+        var first by remember(editingAsset) { mutableStateOf(editingAsset?.firstCouponDate.orEmpty()) }
+        var withholding by remember(editingAsset) { mutableStateOf(editingAsset?.tdsPercent?.input().orEmpty()) }
+        var dayCount by remember(editingAsset) { mutableStateOf(editingAsset?.dayCount ?: "PERIODIC") }
+        var compound by remember(editingAsset) { mutableStateOf(editingAsset?.compoundingFrequency ?: "QUARTERLY") }
+        var repayments by remember(editingAsset) { mutableStateOf(editingAsset?.principalPayoutFrequency ?: "QUARTERLY") }
         var assetPrincipalPayoutPercent by remember(editingAsset) {
             mutableStateOf(if (editingAsset != null && editingAsset.principalPayoutPercent > 0) editingAsset.principalPayoutPercent.toString() else "")
         }
@@ -1263,6 +1280,15 @@ fun MonthlyUpdateScreen(
         }
 
         val isMoneyLentCat = selectedCatId == "money_lent"
+
+        val periodic = assetPayoutFrequency !in listOf("NONE", "AT_MATURITY")
+        val start = runCatching { LocalDate.parse(assetInvestmentDate.ifBlank { defaultStartDate }) }.getOrNull()
+        val end = runCatching { LocalDate.parse(assetMaturityDate) }.getOrNull()
+        val coupon = runCatching { LocalDate.parse(first) }.getOrNull()
+        val validTerms = start != null && (end == null && assetMaturityDate.isBlank() || end != null && end > start) &&
+            (!periodic || first.isBlank() || coupon != null && coupon > start && (end == null || coupon <= end)) &&
+            listOf(withholding, assetInterestRate, assetPrincipalPayoutPercent).all { (it.amount() ?: -1.0) in 0.0..100.0 } &&
+            face.amount() != null
 
         fun computeExpectedReturnDate(startDateStr: String, months: Int): String {
             if (months <= 0) return ""
@@ -1352,6 +1378,11 @@ fun MonthlyUpdateScreen(
                         color = HighDensityPrimary
                     )
 
+                    if (editingAsset == null && person == null && people.size > 1) {
+                        Choice("Investment owner", people.find { it.id == owner }?.name ?: "Me", people.map { it.name }) {
+                            owner = people[it].id
+                        }
+                    }
                     // Category Selection
                     var catDropdownExpanded by remember { mutableStateOf(false) }
                     val selectedCategoryName = state.categories.firstOrNull { it.id == selectedCatId }?.name ?: selectedCatId
@@ -1831,73 +1862,38 @@ fun MonthlyUpdateScreen(
                                             shape = RoundedCornerShape(8.dp)
                                         )
 
-                                        // Payout Frequency Dropdown
-                                        var freqExpanded by remember { mutableStateOf(false) }
-                                        Box(modifier = Modifier.fillMaxWidth()) {
-                                            OutlinedTextField(
-                                                value = when (assetPayoutFrequency) {
-                                                    "NONE" -> "Cumulative (At Maturity)"
-                                                    "MONTHLY" -> "Monthly Payout"
-                                                    "QUARTERLY" -> "Quarterly Payout"
-                                                    "ANNUALLY" -> "Annual Payout"
-                                                    else -> assetPayoutFrequency
-                                                },
-                                                onValueChange = {},
-                                                readOnly = true,
-                                                label = { Text("Interest Payout") },
-                                                trailingIcon = {
-                                                    Icon(
-                                                        imageVector = if (freqExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                                                        contentDescription = null,
-                                                        tint = HighDensityTextPrimary
-                                                    )
-                                                },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .matchParentSize()
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .clickable { freqExpanded = true }
-                                            )
-
-                                            DropdownMenu(
-                                                expanded = freqExpanded,
-                                                onDismissRequest = { freqExpanded = false }
-                                            ) {
-                                                mapOf(
-                                                    "NONE" to "Cumulative (At Maturity)",
-                                                    "MONTHLY" to "Monthly Payout",
-                                                    "QUARTERLY" to "Quarterly Payout",
-                                                    "ANNUALLY" to "Annual Payout"
-                                                ).forEach { (freqKey, label) ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(label) },
-                                                        onClick = {
-                                                            assetPayoutFrequency = freqKey
-                                                            freqExpanded = false
-                                                        }
-                                                    )
+                                        val intervals = listOf("MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUALLY")
+                                        val names = listOf("Monthly", "Quarterly", "Half-yearly", "Annual")
+                                        val frequencies = listOf("NONE") + intervals
+                                        val labels = listOf("At maturity") + names
+                                        Choice("Coupon payment", labels[frequencies.indexOf(assetPayoutFrequency).coerceAtLeast(0)], labels) {
+                                            assetPayoutFrequency = frequencies[it]
+                                        }
+                                        Amount("Total face value (₹, optional)", face) { face = it }
+                                        Hint("Leave blank to use the initial investment. A bond bought at a premium or discount pays interest on face value.")
+                                        Amount("Estimated TDS (%)", withholding) { withholding = it }
+                                        if (periodic) {
+                                            DateFieldWithPicker(first, { first = it }, "First coupon date (optional)", modifier = Modifier.fillMaxWidth())
+                                            Hint("Defaults to one full period after purchase. Equal coupons assume a full first coupon. Actual/365 uses days held.")
+                                            Amount("Principal repaid per instalment (%)", assetPrincipalPayoutPercent) { assetPrincipalPayoutPercent = it }
+                                            if ((assetPrincipalPayoutPercent.amount() ?: 0.0) > 0) {
+                                                Choice("Repay principal every", names[intervals.indexOf(repayments).coerceAtLeast(0)], names) {
+                                                    repayments = intervals[it]
                                                 }
+                                                Hint("Percentage of original face value, starting one interval after purchase. Remaining principal is due at maturity.")
+                                            }
+                                        } else {
+                                            val options = listOf("Simple interest") + names
+                                            val keys = listOf("SIMPLE") + intervals
+                                            Choice("Compounding", options[keys.indexOf(compound).coerceAtLeast(0)], options) {
+                                                compound = keys[it]
                                             }
                                         }
-
-                                        // Periodic Principal Return
-                                        if (assetPayoutFrequency != "NONE") {
-                                            OutlinedTextField(
-                                                value = assetPrincipalPayoutPercent,
-                                                onValueChange = { assetPrincipalPayoutPercent = it },
-                                                label = { Text("Periodic Principal Return (%)") },
-                                                suffix = { Text("%") },
-                                                placeholder = { Text("0 for interest-only") },
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                modifier = Modifier.fillMaxWidth(),
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(8.dp)
-                                            )
+                                        val bases = listOf("Equal periods", "Actual days / 365")
+                                        Choice("Interest basis", bases[if (dayCount == "ACT_365") 1 else 0], bases) {
+                                            dayCount = if (it == 1) "ACT_365" else "PERIODIC"
                                         }
+                                        Hint("See scheduled bond and FD payouts in Home → Income. No automatic bank entry is made.")
 
                                         // Recurring Deposit (RD) Checkbox
                                         Row(
@@ -1990,6 +1986,7 @@ fun MonthlyUpdateScreen(
                         }
                     }
 
+                    if (!validTerms) Hint("Check the dates and enter percentages between 0 and 100. Maturity and first coupon must follow the start date.", Color.Red)
                     // Financial Goal Tagging Section (for non-Money Lent assets)
                     if (!isMoneyLentCat) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2113,9 +2110,9 @@ fun MonthlyUpdateScreen(
                                     val isBankOrCash = selectedCat?.groupType == "CASH" || selectedCatId == "bank_balance" || selectedCatId == "cash"
                                     val investedDbl = if (isBankOrCash) (valDbl ?: 0.0) else (enteredInvDbl ?: valDbl ?: 0.0)
                                     val finalInvestDate = assetInvestmentDate.trim().ifEmpty { defaultStartDate }
-                                    val rateDbl = if (isMoneyLentCat && !isWithInterest) 0.0 else (assetInterestRate.toDoubleOrNull() ?: 0.0)
+                                    val rateDbl = if (isMoneyLentCat && !isWithInterest) 0.0 else (assetInterestRate.amount() ?: 0.0)
                                     val tenureInt = assetTenureMonths.toIntOrNull() ?: 0
-                                    val prinDbl = assetPrincipalPayoutPercent.toDoubleOrNull() ?: 0.0
+                                    val prinDbl = if (periodic) assetPrincipalPayoutPercent.amount() ?: 0.0 else 0.0
                                     val instDbl = if (!isMoneyLentCat && isRecurringDeposit) (MathExpressionEvaluator.evaluate(assetInstallmentAmount) ?: 0.0) else 0.0
 
                                     val finalNotesWithGoal = if (isMoneyLentCat) {
@@ -2124,41 +2121,18 @@ fun MonthlyUpdateScreen(
                                         GoalTagHelper.embedGoalTag(assetNotes.trim(), selectedGoalId)
                                     }
 
-                                    val assetToSave = if (editingAsset != null) {
-                                        editingAsset.copy(
-                                            name = assetName.trim(),
-                                            categoryId = selectedCatId,
-                                            notes = finalNotesWithGoal,
-                                            status = assetStatus,
-                                            investmentDate = finalInvestDate,
-                                            initialInvestedAmount = investedDbl,
-                                            interestRate = rateDbl,
-                                            tenureMonths = tenureInt,
-                                            payoutFrequency = assetPayoutFrequency,
-                                            payoutType = if (assetPayoutFrequency == "NONE") "CUMULATIVE" else if (prinDbl > 0) "INTEREST_AND_PRINCIPAL" else "INTEREST_ONLY",
-                                            principalPayoutPercent = prinDbl,
-                                            maturityDate = assetMaturityDate.trim(),
-                                            installmentAmount = instDbl,
-                                            installmentFrequency = assetInstallmentFrequency
-                                        )
-                                    } else {
-                                        AssetEntity(
-                                            name = assetName.trim(),
-                                            categoryId = selectedCatId,
-                                            notes = finalNotesWithGoal,
-                                            status = assetStatus,
-                                            investmentDate = finalInvestDate,
-                                            initialInvestedAmount = investedDbl,
-                                            interestRate = rateDbl,
-                                            tenureMonths = tenureInt,
-                                            payoutFrequency = assetPayoutFrequency,
-                                            payoutType = if (assetPayoutFrequency == "NONE") "CUMULATIVE" else if (prinDbl > 0) "INTEREST_AND_PRINCIPAL" else "INTEREST_ONLY",
-                                            principalPayoutPercent = prinDbl,
-                                            maturityDate = assetMaturityDate.trim(),
-                                            installmentAmount = instDbl,
-                                            installmentFrequency = assetInstallmentFrequency
-                                        )
-                                    }
+                                    val assetToSave = (editingAsset ?: AssetEntity(categoryId = selectedCatId, name = assetName)).copy(
+                                        ownerId = owner, name = assetName.trim(), categoryId = selectedCatId,
+                                        notes = finalNotesWithGoal, status = assetStatus, investmentDate = finalInvestDate,
+                                        initialInvestedAmount = investedDbl, interestRate = rateDbl, tenureMonths = tenureInt,
+                                        payoutFrequency = assetPayoutFrequency,
+                                        payoutType = if (!periodic) "CUMULATIVE" else if (prinDbl > 0) "INTEREST_AND_PRINCIPAL" else "INTEREST_ONLY",
+                                        faceValue = face.amount() ?: 0.0, tdsPercent = withholding.amount() ?: 0.0,
+                                        firstCouponDate = if (periodic) first.trim() else "", dayCount = dayCount,
+                                        compoundingFrequency = compound, principalPayoutFrequency = repayments,
+                                        principalPayoutPercent = prinDbl, maturityDate = assetMaturityDate.trim(),
+                                        installmentAmount = instDbl, installmentFrequency = assetInstallmentFrequency
+                                    )
 
                                     viewModel.saveOrUpdateAsset(assetToSave, valDbl)
                                     showAddAssetDialog = false
@@ -2168,7 +2142,9 @@ fun MonthlyUpdateScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = HighDensityPrimary),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1.4f).height(48.dp).testTag("btn_save_asset_modal"),
-                            enabled = assetName.isNotBlank()
+                            enabled = assetName.isNotBlank() && validTerms &&
+                                (initialAmount.isBlank() || (MathExpressionEvaluator.evaluate(initialAmount) ?: -1.0) >= 0) &&
+                                (initialInvested.isBlank() || (MathExpressionEvaluator.evaluate(initialInvested) ?: -1.0) >= 0)
                         ) {
                             Text(
                                 text = if (editingAsset != null) "Save Changes" else if (isMoneyLentCat) "Add Money Given" else "Add Holding",

@@ -19,6 +19,10 @@ import kotlinx.coroutines.launch
 @Database(
     entities = [
         CategoryEntity::class,
+        IncomeReceipt::class,
+        Investor::class,
+        SalarySlip::class,
+        TaxPlan::class,
         AssetEntity::class,
         MonthlySnapshotEntity::class,
         AssetMonthlyValueEntity::class,
@@ -32,7 +36,7 @@ import kotlinx.coroutines.launch
         CreditCardStatementEntity::class,
         CashbackRefundEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -142,6 +146,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assets ADD COLUMN ownerId TEXT NOT NULL DEFAULT 'self'")
+                db.execSQL("CREATE TABLE investors (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL)")
+                db.execSQL("""CREATE TABLE salary_slips (ownerId TEXT NOT NULL, month TEXT NOT NULL,
+                    gross REAL NOT NULL, tds REAL NOT NULL, employeePf REAL NOT NULL, PRIMARY KEY(ownerId, month))""")
+                db.execSQL("""CREATE TABLE tax_plans (ownerId TEXT NOT NULL, year INTEGER NOT NULL,
+                    annualSalary REAL NOT NULL, extra80C REAL NOT NULL, nps REAL NOT NULL,
+                    health REAL NOT NULL, hra REAL NOT NULL, homeInterest REAL NOT NULL,
+                    otherIncome REAL NOT NULL, otherTaxPaid REAL NOT NULL, age INTEGER NOT NULL,
+                    PRIMARY KEY(ownerId, year))""")
+                db.execSQL("ALTER TABLE assets ADD COLUMN faceValue REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE assets ADD COLUMN firstCouponDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE assets ADD COLUMN tdsPercent REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE assets ADD COLUMN dayCount TEXT NOT NULL DEFAULT 'PERIODIC'")
+                db.execSQL("""CREATE TABLE income_receipts (
+                    id TEXT NOT NULL PRIMARY KEY, assetId INTEGER NOT NULL, dueDate TEXT NOT NULL,
+                    receivedDate TEXT NOT NULL, kind TEXT NOT NULL, gross REAL NOT NULL,
+                    tds REAL NOT NULL, principal REAL NOT NULL)""")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -149,7 +175,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "wealth_portfolio_tracker.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                 INSTANCE = instance

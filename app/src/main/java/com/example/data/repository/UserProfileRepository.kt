@@ -13,13 +13,13 @@ import java.io.FileOutputStream
 import java.io.InputStream
 
 data class UserProfile(
-    val name: String = "Prakash Choudhary",
-    val email: String = "prakash.seervi9460@gmail.com",
+    val name: String = "Me",
+    val email: String = "",
     val tagline: String = "Wealth Builder",
     val profileImagePath: String? = null,
     val targetNetWorth: Double = 5000000.0,
     val colorIndex: Int = 0,
-    val dateOfBirth: String = "1998-05-01" // YYYY-MM-DD (0105 for bank statement passwords)
+    val dateOfBirth: String = "" // YYYY-MM-DD
 ) {
     val initials: String
         get() {
@@ -66,13 +66,13 @@ class UserProfileRepository(private val context: Context) {
     val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
 
     private fun loadProfile(): UserProfile {
-        val name = prefs.getString("profile_name", "Prakash Seervi") ?: "Prakash Seervi"
-        val email = prefs.getString("profile_email", "prakash.seervi9460@gmail.com") ?: "prakash.seervi9460@gmail.com"
+        val name = prefs.getString("profile_name", "Me") ?: "Me"
+        val email = prefs.getString("profile_email", "") ?: ""
         val tagline = prefs.getString("profile_tagline", "Wealth & Portfolio Builder") ?: "Wealth & Portfolio Builder"
         val imagePath = prefs.getString("profile_image_path", null)
         val targetNetWorth = prefs.getFloat("profile_target_net_worth", 5000000f).toDouble()
         val colorIndex = prefs.getInt("profile_color_index", 0)
-        val dateOfBirth = prefs.getString("profile_dob", "1998-05-15") ?: "1998-05-15"
+        val dateOfBirth = prefs.getString("profile_dob", "") ?: ""
 
         // Verify image file exists if path is set
         val validImagePath = if (imagePath != null && File(imagePath).exists()) {
@@ -101,7 +101,7 @@ class UserProfileRepository(private val context: Context) {
         dateOfBirth: String = ""
     ) = withContext(Dispatchers.IO) {
         prefs.edit()
-            .putString("profile_name", name.trim().ifEmpty { "Prakash Seervi" })
+            .putString("profile_name", name.trim().ifEmpty { "Me" })
             .putString("profile_email", email.trim())
             .putString("profile_tagline", tagline.trim())
             .putFloat("profile_target_net_worth", targetNetWorth.toFloat())
@@ -110,7 +110,7 @@ class UserProfileRepository(private val context: Context) {
             .apply()
 
         _userProfile.value = _userProfile.value.copy(
-            name = name.trim().ifEmpty { "Prakash Seervi" },
+            name = name.trim().ifEmpty { "Me" },
             email = email.trim(),
             tagline = tagline.trim(),
             targetNetWorth = targetNetWorth,

@@ -40,6 +40,11 @@ data class AssetEntity(
     val compoundingFrequency: String = "QUARTERLY", // "MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUALLY"
     val installmentAmount: Double = 0.0, // for RD: e.g. 5000 / month or quarter
     val installmentFrequency: String = "MONTHLY", // for RD: "MONTHLY", "QUARTERLY", "ANNUALLY"
+    val ownerId: String = "self",
+    val faceValue: Double = 0.0, // total nominal principal, independent of purchase cost
+    val firstCouponDate: String = "",
+    val tdsPercent: Double = 0.0,
+    val dayCount: String = "PERIODIC",
     val tenureMonths: Int = 0 // duration in months
 )
 
@@ -242,3 +247,43 @@ data class CashbackRefundEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+
+// One editable credit per scheduled event. Unscheduled receipts have distinct IDs.
+@Entity(tableName = "income_receipts")
+data class IncomeReceipt(
+    @PrimaryKey val id: String,
+    val assetId: Long,
+    val dueDate: String,
+    val receivedDate: String,
+    val kind: String,
+    val gross: Double,
+    val tds: Double,
+    val principal: Double
+)
+
+@Entity(tableName = "investors")
+data class Investor(@PrimaryKey val id: String = "self", val name: String = "Me")
+
+@Entity(tableName = "salary_slips", primaryKeys = ["ownerId", "month"])
+data class SalarySlip(
+    val ownerId: String,
+    val month: String,
+    val gross: Double,
+    val tds: Double,
+    val employeePf: Double
+)
+
+@Entity(tableName = "tax_plans", primaryKeys = ["ownerId", "year"])
+data class TaxPlan(
+    val ownerId: String,
+    val year: Int,
+    val annualSalary: Double = 0.0,
+    val extra80C: Double = 0.0,
+    val nps: Double = 0.0,
+    val health: Double = 0.0,
+    val hra: Double = 0.0,
+    val homeInterest: Double = 0.0,
+    val otherIncome: Double = 0.0,
+    val otherTaxPaid: Double = 0.0,
+    val age: Int = 0
+)
