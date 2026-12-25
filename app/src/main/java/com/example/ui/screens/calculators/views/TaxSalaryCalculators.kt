@@ -37,46 +37,19 @@ fun IncomeTaxCalculatorView(prefillData: CalculatorAutoPrefillData) {
     val hraDed = hraDeductionText.toDoubleOrNull() ?: 0.0
     val homeLoan = (homeLoanInterestText.toDoubleOrNull() ?: 0.0).coerceAtMost(200000.0)
 
-    // NEW REGIME (Standard deduction: ₹75,000 for FY 24-25/25-26, Rebate u/s 87A up to ₹7L/7.75L)
-    val newStdDed = 75000.0
-    val newTaxable = (grossSalary - newStdDed).coerceAtLeast(0.0)
-    var newTax = 0.0
-    if (newTaxable > 300000.0) {
-        if (newTaxable <= 700000.0) {
-            newTax = 0.0 // Rebate u/s 87A makes tax zero up to 7L
-        } else {
-            // Slabs: 0-3L: 0%, 3-7L: 5% (₹20,000), 7-10L: 10% (₹30,000), 10-12L: 15% (₹30,000), 12-15L: 20% (₹60,000), >15L: 30%
-            if (newTaxable > 300000) newTax += ((newTaxable.coerceAtMost(700000.0) - 300000.0) * 0.05)
-            if (newTaxable > 700000) newTax += ((newTaxable.coerceAtMost(1000000.0) - 700000.0) * 0.10)
-            if (newTaxable > 1000000) newTax += ((newTaxable.coerceAtMost(1200000.0) - 1000000.0) * 0.15)
-            if (newTaxable > 1200000) newTax += ((newTaxable.coerceAtMost(1500000.0) - 1200000.0) * 0.20)
-            if (newTaxable > 1500000) newTax += ((newTaxable - 1500000.0) * 0.30)
-            newTax *= 1.04 // 4% Cess
-        }
-    }
-
-    // OLD REGIME (Standard deduction: ₹50,000)
-    val oldStdDed = 50000.0
-    val totalOldDeductions = oldStdDed + sec80c + sec80d + hraDed + homeLoan
-    val oldTaxable = (grossSalary - totalOldDeductions).coerceAtLeast(0.0)
-    var oldTax = 0.0
-    if (oldTaxable > 250000.0) {
-        if (oldTaxable <= 500000.0) {
-            oldTax = 0.0 // Rebate u/s 87A makes tax zero up to 5L
-        } else {
-            // Slabs: 0-2.5L: 0%, 2.5-5L: 5% (₹12,500), 5-10L: 20% (₹1,00,000), >10L: 30%
-            if (oldTaxable > 250000) oldTax += ((oldTaxable.coerceAtMost(500000.0) - 250000.0) * 0.05)
-            if (oldTaxable > 500000) oldTax += ((oldTaxable.coerceAtMost(1000000.0) - 500000.0) * 0.20)
-            if (oldTaxable > 1000000) oldTax += ((oldTaxable - 1000000.0) * 0.30)
-            oldTax *= 1.04 // 4% Cess
-        }
-    }
+    val estimate = com.example.domain.finance.SalaryTax.calculate(
+        com.example.data.local.entity.TaxPlan("self", 2026, annualSalary = grossSalary.coerceAtLeast(0.0),
+            extra80C = sec80c, health = sec80d, hra = hraDed, homeInterest = homeLoan),
+        emptyList(), emptyList()
+    )
+    val newTax = estimate.newRegime.tax
+    val oldTax = estimate.oldRegime.tax
 
     val savingsWithNew = (oldTax - newTax)
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            CalculatorTextInput("Annual Gross CTC / Total Income", grossSalaryText, { grossSalaryText = it }, prefix = "₹ ")
+            CalculatorTextInput("Annual gross salary · FY 2026–27", grossSalaryText, { grossSalaryText = it }, prefix = "₹ ")
         }
         item {
             Text("Old Regime Deductions", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)

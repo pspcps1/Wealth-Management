@@ -6,6 +6,9 @@ import com.example.data.repository.UserProfile
 import com.example.data.repository.UserProfileRepository
 import com.example.data.repository.FireSettingsRepository
 import com.example.domain.model.FireSettings
+import kotlinx.coroutines.flow.first
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -13,6 +16,19 @@ import java.util.Date
 import java.util.Locale
 
 object CloudBackupManager {
+    private val moshi by lazy { Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build() }
+
+    private inline fun <reified T> encode(rows: List<T>): JSONArray {
+        val adapter = moshi.adapter(T::class.java)
+        return JSONArray().apply { rows.forEach { put(JSONObject(adapter.toJson(it))) } }
+    }
+
+    private inline fun <reified T> JSONObject.decode(key: String): List<T> {
+        val rows = optJSONArray(key) ?: return emptyList()
+        val adapter = moshi.adapter(T::class.java)
+        return List(rows.length()) { requireNotNull(adapter.fromJson(rows.getJSONObject(it).toString())) }
+    }
+
 
     suspend fun createFullBackupJson(
         repository: PortfolioRepository,
@@ -34,7 +50,12 @@ object CloudBackupManager {
         val cashbackRefunds = repository.getAllCashbackRefundsList()
 
         val root = JSONObject()
-        root.put("version", 2)
+        root.put("version", 3)
+        val ledger = repository.portfolioDao
+        root.put("investors", encode(ledger.investors().first()))
+        root.put("receipts", encode(ledger.receipts()))
+        root.put("salarySlips", encode(ledger.slips().first()))
+        root.put("taxPlans", encode(ledger.plans().first()))
         root.put("app", "Wealth & Portfolio Tracker")
         root.put("backupType", "FULL_MASTER_BACKUP")
         root.put("exportDate", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date()))
@@ -108,6 +129,11 @@ object CloudBackupManager {
             obj.put("initialInvestedAmount", a.initialInvestedAmount)
             obj.put("investmentDate", a.investmentDate)
             obj.put("createdAt", a.createdAt)
+            obj.put("ownerId", a.ownerId)
+            obj.put("faceValue", a.faceValue)
+            obj.put("firstCouponDate", a.firstCouponDate)
+            obj.put("tdsPercent", a.tdsPercent)
+            obj.put("dayCount", a.dayCount)
             obj.put("interestRate", a.interestRate)
             obj.put("payoutFrequency", a.payoutFrequency)
             obj.put("payoutType", a.payoutType)
@@ -343,12 +369,12 @@ object CloudBackupManager {
             val profileObj = root.optJSONObject("userProfile")
             if (profileObj != null && profileRepository != null) {
                 try {
-                    val pName = profileObj.optString("name", "Prakash Seervi")
+                    val pName = profileObj.optString("name", "Me")
                     val pEmail = profileObj.optString("email", "")
                     val pTagline = profileObj.optString("tagline", "Wealth Builder")
                     val pGoal = profileObj.optDouble("targetNetWorth", 5000000.0)
                     val pColor = profileObj.optInt("colorIndex", 0)
-                    val pDob = profileObj.optString("dateOfBirth", "1998-05-15")
+                    val pDob = profileObj.optString("dateOfBirth", "")
                     profileRepository.updateProfile(pName, pEmail, pTagline, pGoal, pColor, pDob)
                 } catch (_: Exception) {}
             }
@@ -442,6 +468,11 @@ object CloudBackupManager {
                         initialInvestedAmount = a.optDouble("initialInvestedAmount", 0.0),
                         investmentDate = a.optString("investmentDate", ""),
                         createdAt = a.optLong("createdAt", System.currentTimeMillis()),
+                        ownerId = a.optString("ownerId", "self"),
+                        faceValue = a.optDouble("faceValue", 0.0),
+                        firstCouponDate = a.optString("firstCouponDate", ""),
+                        tdsPercent = a.optDouble("tdsPercent", 0.0),
+                        dayCount = a.optString("dayCount", "PERIODIC"),
                         interestRate = a.optDouble("interestRate", 0.0),
                         payoutFrequency = a.optString("payoutFrequency", "NONE"),
                         payoutType = a.optString("payoutType", "CUMULATIVE"),
@@ -458,6 +489,12 @@ object CloudBackupManager {
             if (assetList.isNotEmpty()) {
                 repository.insertAssets(assetList)
             }
+
+            val ledger = repository.portfolioDao
+            root.decode<Investor>("investors").forEach { ledger.saveInvestor(it) }
+            root.decode<IncomeReceipt>("receipts").forEach { ledger.saveReceipt(it) }
+            root.decode<SalarySlip>("salarySlips").forEach { ledger.saveSlip(it) }
+            root.decode<TaxPlan>("taxPlans").forEach { ledger.savePlan(it) }
 
             // 4. Restore Asset Values
             val valsArr = root.optJSONArray("assetValues") ?: JSONArray()

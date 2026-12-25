@@ -1,161 +1,65 @@
-# 💰 Wealth Management & Portfolio Tracker
+# Wealth Management
 
-<p align="left">
-  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white"/>
-  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white"/>
-  <img alt="Room Database" src="https://img.shields.io/badge/Room%20SQLite-v8%20%2B%20KSP-0F9D58?style=for-the-badge&logo=sqlite&logoColor=white"/>
-  <img alt="Android SDK" src="https://img.shields.io/badge/Android-API%2024%20➔%2036-3DDC84?style=for-the-badge&logo=android&logoColor=white"/>
-  <img alt="Testing" src="https://img.shields.io/badge/Tests-JUnit%20%7C%20Robolectric%20%7C%20Roborazzi-F59E0B?style=for-the-badge"/>
-</p>
+An offline-first Android tracker for Indian households. Review investments month by month, compare returns, reconcile passive income and estimate income tax for each family member.
 
-An **offline-first, privacy-centric Android Personal Finance & Wealth Management Application** built in **100% Kotlin** and **Jetpack Compose (Material 3)**.
+## Start here
 
-Designed for complete financial clarity without compromising data ownership, the app unifies multi-asset portfolio tracking (**27+ pre-configured categories** including Equities, Mutual Funds, FDs/RDs, Gold, Real Estate, Crypto, Retirement, Money Lent, and **Digital Property**), monthly snapshot valuations with automatic gap-filling, true **XIRR & TWRR** analytics, recurring cash flows, liabilities & insurance vaults, on-device password-protected **Credit Card PDF Statement parsing**, **37+ interactive financial calculators**, and a full **15-domain JSON backup/restore** engine.
+1. Open **Home → Household**. Rename **Me** or add profiles. Existing investments belong to **Me** after upgrading. Choose **Household** for the combined view.
+2. Use **Import** for a mutual fund or stock statement. Check the person, month, matching holdings and total. Use **Entry** for savings, cash, bonds, FDs, property or manually valued assets.
+3. Confirm each month's closing values. Enter actual contributions and withdrawals when available, especially for redemptions. Review any carried balances before relying on returns.
+4. Use **Returns** to compare investments and expand **History & ownership** for recent balances or to move an entire holding to another profile. Its income history moves with it.
+5. Use **Income** to check payouts and **Tax** to review payslips and plan taxes. The eye button reveals masked figures.
 
----
+Home, Holdings and Entry support an individual investment view. Expenses, debts, insurance, goals, detailed reports and app settings are shared. Profiles group records in one local database and share the same app lock. Current household net worth deducts active loans and unpaid card balances. Historical reviews show assets because the app does not maintain a historical balance for every liability.
 
-## 📱 Demo Screenshots
+**More** contains detailed reports, credit cards, loans, money lent, cashback, insurance, recurring flows, financial calculators, categories and settings. **Home → Portfolio analysis & goals** opens the extended dashboard.
 
-> UI mockups illustrating the Material 3 Royal Blue & Indigo design system (`#F8FAFC` high-density canvas, custom Canvas charts, auto-filled month review banners, and high-density financial cards).
+## Import and update
 
-| Executive Portfolio Dashboard | Monthly Snapshot Entry | Reports & Analytics | Cards & 37+ Calculators |
-| :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/dashboard_overview.jpg" alt="Executive Portfolio Dashboard" width="210"/> | <img src="docs/screenshots/monthly_entry.jpg" alt="Monthly Snapshot Entry" width="210"/> | <img src="docs/screenshots/reports_analytics.jpg" alt="Reports & Insights" width="210"/> | <img src="docs/screenshots/cards_calculators.jpg" alt="Credit Cards & Financial Calculators" width="210"/> |
-| *Royal Blue/Indigo hero net worth card, timeframe filters (`1M`–`All`), goal progress bar, custom Canvas trajectory & allocation charts.* | *Auto-forward-filled current month with `AUTO-COPIED` badge & unreviewed notice banner, inline math input (`125000+15000`), and 1-tap SIP/EMI apply.* | *Segmented analytics tabs (`Wealth`, `Cash Flow & Lent`, `FIRE & Tax`), Period A vs. B waterfall, XIRR, Savings Rate, DSR, and Emergency Runway.* | *Credit card utilization & PDF parser alongside categorized FIRE, Step-Up SIP, XIRR, Income Tax, Loan EMI, and Govt. Scheme calculators.* |
+Use a text CSV, TSV, first-sheet XLSX or paste rows with headers. For example, these are fictitious mutual fund holdings.
 
----
-
-## 🧠 Engineering & Architecture Highlights (Technical Overview)
-
-This project was engineered to handle real-world personal finance accounting edge cases cleanly rather than acting as a simple CRUD wrapper:
-
-### 1. Clean Architecture + Unidirectional Data Flow (MVVM)
-```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│ UI Layer (Jetpack Compose + Material 3 + Lifecycle-Aware StateFlow)      │
-│ • Screens observe immutable UiState via collectAsStateWithLifecycle()     │
-│ • ViewModels combine multi-table reactive Flows & dispatch domain intents│
-└───────────────────────────────────┬──────────────────────────────────────┘
-                                    ▼
-┌──────────────────────────────────────────────────────────────────────────┐
-│ Domain Layer (Pure Kotlin Financial & Analytics Engines)                 │
-│ • UnifiedFinancialEngine — Net worth invariants, EMI split, TWRR, cash   │
-│ • ReportingAnalyticsEngine — Multi-period diffs, DSR, emergency runway   │
-│ • XirrEngine — Numerical Newton-Raphson / bisection solver for XIRR (%)  │
-│ • FinanceCalculators & LoanCalculators — 37+ deterministic formulas      │
-└───────────────────────────────────┬──────────────────────────────────────┘
-                                    ▼
-┌──────────────────────────────────────────────────────────────────────────┐
-│ Data Layer (Room SQLite v8 + KSP + Repositories + File/PDF Utilities)    │
-│ • AppDatabase (13 Entities, 6 DAOs, Non-destructive SQLite Migrations)   │
-│ • Repositories coordinate Room flows, SIP/RD sync, & Master JSON Backup  │
-└──────────────────────────────────────────────────────────────────────────┘
+```csv
+Scheme Name,Folio,Invested,Current Value
+Example Equity Fund,101,"1,20,000.50","1,31,450.25"
+Example Debt Fund,102,50000,53100
 ```
 
-### 2. Strict Financial Accounting Invariants (`UnifiedFinancialEngine`)
-- **True Net Worth Isolation**: Computes `True Net Worth = Total Assets − Total Liabilities (Active Loans + Unpaid Credit Card Dues)`. Insurance sum assured, unused credit limits, and uncollected future interest on money lent **never inflate asset totals or net worth**.
-- **Organic Return vs. Capital Flows**: Separates genuine market appreciation from fresh capital `Contributions` and `Withdrawals`. Internal asset transfers (`TransferAssetDialog`, e.g., Bank ➔ Mutual Fund) maintain a **0.0 net-worth delta**.
-- **Loan Amortization Split**: Automatically decomposes each monthly loan EMI into **Principal Repayment** (reduces balance-sheet liability) and **Interest Cost** (categorized as monthly cash-flow expense).
-- **Dual Return Metrics**: Evaluates both **Money-Weighted Return (XIRR)** via iterative root-finding (`XirrEngine`) across irregular cash flows and **Time-Weighted Return (TWRR)**, alongside inflation-adjusted real returns.
+For stocks try `Symbol,ISIN,Quantity,Average Price,LTP`. Select the type explicitly when a broker mixes headers. Review the preview for missing data. Use a full backup for moving household data to a new device.
 
-### 3. Seamless Monthly Timeline & Auto-Forward Fill
-- **Current Month Defaulting**: Dashboard, Monthly Entry, Expenses, and Reports automatically anchor to the active calendar month (`YYYY-MM`).
-- **Zero-Gap History (`ensureSnapshotsUpToCurrentMonth`)**: If the user skips opening the app for 2–3 months, the repository sequentially generates each missing month up to today by carrying forward prior asset valuations.
-- **Verification State (`isReviewed` Flag)**: Auto-generated snapshots are persisted with `isReviewed = false` (added via Room `MIGRATION_7_8`), displaying an **`Auto-copied • Unreviewed`** indicator pill and warning banner across Dashboard and Monthly Entry until the user explicitly confirms and saves the snapshot.
+- Matching uses owner and category, stock ISIN or fund scheme and folio, with a unique name fallback. Identical repeated rows collapse. Conflicting or ambiguous matches stop the import.
+- **Update existing holdings** updates matching monthly valuations. Turn it off to add only new holdings. Holdings omitted from the file stay in place. An explicit zero is a valid closing value.
+- A statement is a snapshot. It cannot reconstruct historical purchase dates or actual sale proceeds. The first import provides a baseline. Enter correct purchase dates and cash flows for meaningful XIRR.
+- Monthly JSON snapshots require a valid `YYYY-MM` month. They are separate from full backup files.
 
-### 4. On-Device Document Parsing, Security & Privacy UX
-- **Local Password-Protected PDF Parsing (`CreditCardStatementPdfParser`)**: Uses `PdfBox-Android` entirely offline to unlock bank statements (supporting per-card saved passwords and DOB-based hints) and extract statement/due dates, total/min dues, spends, payments, rewards, and cashback.
-- **Multi-Layer Privacy Masking (`FinancialPrivacyManager`)**:
-  - Global top-bar privacy eye masks/reveals all currency figures (`₹ ••••••`) across screens.
-  - **Isolated Salary Privacy Toggle** keeps salary inflows hidden by default on every app launch, decoupled from the global toggle.
-  - **App Lock (`SecurityManager`)**: Configurable PIN passcode and Android Biometric / Fingerprint authentication gate.
-- **Custom Canvas Charts & Domain Inputs**: Built custom Jetpack Compose `Canvas` trajectory line/area charts, donut allocation charts, and bar visualizations with zero third-party chart bloat, plus `MathAmountTextField` for inline arithmetic (`15000+4500+250`) directly inside amount inputs.
+## Understand the reports
 
----
+**Monthly gain** = closing value − opening value − contributions + withdrawals + gross income received. The ranking divides gain by opening value. It is a simple monthly comparison and does not weight the dates of cash flows. Cash balances, copied balances, and holdings without a positive opening value are excluded. Where explicit flows are absent, changes in invested cost approximate capital movements. A scheduled SIP alone is not proof of payment.
 
-## ✨ Complete Feature Breakdown
+**Bond and FD income** uses face value (or initial investment), annual rate, coupon frequency, optional first coupon date, principal repayment terms and maturity. Set estimated TDS to zero when no withholding is expected. Equal periods assume a full first coupon. Actual/365 uses the actual number of days and a fixed denominator of 365. Amortisation reduces the interest base. At maturity the remaining principal is separate from income.
 
-| Module | Key Capabilities |
-| :--- | :--- |
-| **📊 Executive Dashboard** | Live Net Worth & True Net Worth after debt, MoM/QoQ/6M/YoY/All comparisons, Target Net Worth Goal progress bar, Portfolio View filters, Canvas charts, Financial Pulse, FIRE Readiness, Loans/Insurance & Money Lent cards. |
-| **💼 Holdings & 27+ Categories** | Cash & Banking, Investments (MF, Indian/US Stocks, Digital & Physical Gold, FD, RD, Bonds, Real Estate, Crypto, **Digital Property**, REITs, Money Lent), Retirement (EPF, NPS, PPF, SSY), Benefits, and Custom Categories. |
-| **🗓️ Monthly Valuation Entry** | Auto-created current month with `Unreviewed` badge, 1-tap **"Copy Prev Month"**, 1-click **"Apply SIPs/EMIs"**, internal Asset Transfers, full-width math-enabled amount inputs, and per-asset live P&L (%). |
-| **🤝 Money Given / Lent** | Track loans given to friends/family **With or Without Interest**, tenure-based due date reminders (**Overdue**, **Due Soon**, **Upcoming**), expected receivable math, and 1-tap **✓ Returned** settlement. |
-| **📈 Reports & Insights** | Dedicated bottom-bar tab with `Wealth`, `Cash Flow & Lent`, and `FIRE & Tax` views, Period A vs. B diff breakdown, Debt Service Ratio (DSR), Emergency Fund Runway, and multi-format export (CSV/TXT/JSON). |
-| **💳 Credit Cards & PDF Parser** | Credit limit & utilization tracking, billing cycle & due alerts, multi-statement ledger, and local `PdfBox` statement extraction. |
-| **💰 Cashback & Refunds** | Independent ledger with quick **+ Refund** / **+ Cashback** actions, merchant chip auto-memorization (*Amazon, Flipkart, Swiggy, Zomato, custom merchants*), and Overall/Monthly/Yearly analytics. |
-| **🧾 Expenses & Recurring Flows** | Categorized expense tracker with inline `+`/`-`/`*`/`/` bill summing, recurring SIPs, RDs, interest/principal payouts, salary/coupons, and auto-populated fixed monthly expenses. |
-| **🏦 Loans & Insurance Vault** | Tracks Home, Car, Personal, Gold & Education loans with amortization progress; Term Life, Health, Motor & Critical Illness policies with renewal tracking and nominee details. |
-| **🧮 37+ Financial Calculators** | **SIP & Wealth** (Target SIP, Step-Up, Lumpsum, CAGR, ROI), **Retirement & FIRE** (FIRE 25x, SWP, NPS, EPF, APY, Gratuity), **Govt. Schemes** (PPF, SSY, NSC, SCSS, MIS), **Loans/Deposits** (FD, RD, EMI, Flat vs. Reducing), **Tax/Salary** (New vs. Old Tax Regime, HRA, GST, TDS, Inflation), **Trading** (XIRR, Stock Average, Brokerage/STT). |
-| **🤖 Wealth AI Assistant** | Tool-augmented financial assistant (`FinanceAgent`, `ToolRegistry`) integrated with Firebase AI Logic to query ledger metrics and run deterministic finance tools. |
-| **☁️ 15-Domain Master Backup** | Single versioned JSON backup (`FULL_MASTER_BACKUP`) covering all 15 app domains (Profile, FIRE settings, Snapshots, Categories, Assets, Valuations, Flows, Views, Expenses, Loans, Insurance, Cards, Statements, Cashbacks) + daily local auto-backups. |
+Confirm the gross amount, TDS, principal and bank date from **Income**. Edit the same receipt to correct it. Use **Record income** for additional taxable income such as dividends. Only confirmed receipts appear in received totals. The calendar shows estimates, without holiday adjustments. Update actual bank and investment balances separately. Avoid entering the same payout twice.
 
----
+## Salary and tax
 
-## 🛠️ Tech Stack
+- Choose one person in **Tax**. Select a text-based PDF, enter a PDF password if needed, then verify monthly gross salary, employee PF and income tax before saving. Scans and unfamiliar layouts may require manual entry. One record per person and month replaces the previous record. Combine multiple employers for a month.
+- **Automatic monthly credits** is opt-in. Confirm take-home pay, total monthly EPF credit excluding EPS, and meal benefit. Choose existing accounts or create new ones. Blank amounts disable that credit. Starting next month, opening the app posts credits once per month and catches up on missed months. Manually recorded closing balances take priority. These are local ledger entries. No bank transfers, Gmail access or SMS permissions are involved.
+- The **new regime** is selected by default. Compare both regimes and enter annual declarations. The salary projection uses the mean gross pay of saved months × 12 unless overridden. Only recorded employee PF, income receipts and tax credits are automatic. Enter other eligible investments, planned PF, exemptions, projected ordinary income and other tax paid separately. Do not repeat imported figures. Portfolio appreciation is not treated as realised taxable income.
+- The estimate covers resident individuals with ordinary slab income for FY 2025–26 and FY 2026–27. It includes standard deductions, age bands for the old regime, selected deductions, rebate, marginal relief, surcharge and 4% cess. Enter eligible health deductions after checking individual and parental limits. Special-rate capital gains, business income, losses, clubbing, interest and penalties are outside this estimate. Verify eligibility, Form 16, AIS and Form 26AS before filing.
+- **Save tax summary as image** writes a PNG to a destination you select after revealing amounts. It omits the original PDF and account identifiers. Treat the image as private.
 
-| Layer | Technologies & Libraries |
-| :--- | :--- |
-| **Language & Concurrency** | Kotlin `2.2.10`, Kotlin Coroutines & `Flow` / `StateFlow` (`1.10.2`) |
-| **UI & Design System** | Jetpack Compose (BOM `2024.09.00`), Material Design 3, Compose Navigation (`2.8.9`), Custom `Canvas` Charts |
-| **Database & Persistence** | AndroidX Room (`2.7.0`) with KSP (`2.3.5`), SQLite Migrations (`v1 ➔ v8`), 13 `@Entity` tables, 6 DAOs |
-| **Document & Image Processing** | `PdfBox-Android` (`2.0.27.0`) for PDF parsing, Coil Compose (`2.7.0`) |
-| **Networking, JSON & AI** | Retrofit (`2.12.0`), OkHttp (`4.10.0`), Moshi (`1.15.2` + KSP codegen), Firebase AI Logic (`firebase-bom:34.17.0`) |
-| **Testing & Verification** | JUnit 4, Robolectric (`4.16.1`), Roborazzi (`1.59.0`) Compose screenshot tests, `kotlinx-coroutines-test`, Compose UI `testTag`s |
-| **Build Configuration** | AGP `9.1.1`, Gradle Kotlin DSL, Java 11, `minSdk = 24`, `targetSdk = 36`, `compileSdk = 36` |
+Reference material includes the [Income Tax Department guide for salaried individuals](https://www.incometax.gov.in/iec/foportal/help/individual/return-applicable-1) and the [Union Budget](https://www.indiabudget.gov.in/). Check the applicable year's law before using estimates for payments.
 
----
+## Build and test
 
-## 📂 Project Package Structure
+Use JDK 21, Android SDK Platform 36.1, Build Tools 36.0.0 and a recent Android Studio compatible with AGP 9.1.1. The app targets API 36 and supports API 24+. Set `ANDROID_HOME` or configure `sdk.dir` in `local.properties`.
 
-```text
-app/src/main/java/com/example/
-├── MainActivity.kt                      # Edge-to-edge host activity & biometric/PIN lock wrapper
-├── ai/                                  # Wealth AI assistant (FinanceAgent, ToolRegistry, MCP/LLM tools)
-├── data/
-│   ├── local/
-│   │   ├── AppDatabase.kt               # Room DB v8 (13 Entities, MIGRATION_5_6..MIGRATION_7_8)
-│   │   ├── DatabaseInitializer.kt       # 27+ default categories (incl. Digital Property), views & flows
-│   │   ├── dao/                         # PortfolioDao, ExpenseDao, LoanDao, InsuranceDao, CreditCardDao, CashbackRefundDao
-│   │   └── entity/Entities.kt           # All 13 Room @Entity schemas
-│   └── repository/                      # PortfolioRepository (auto-fill & sync), Loan, Insurance, CreditCard, Cashback, FIRE, Profile repos
-├── domain/
-│   ├── engine/                          # UnifiedFinancialEngine & ReportingAnalyticsEngine
-│   ├── finance/                         # XirrEngine, FinanceCalculators, LoanCalculators
-│   └── model/                           # PortfolioModels, FireModels, LoanInsuranceModels, ReportingModels
-├── ui/
-│   ├── components/                      # Custom Canvas charts, MathAmountTextField, DateFieldWithPicker, Privacy & Backup dialogs
-│   ├── navigation/AppNavigation.kt      # Type-safe bottom navigation & multi-module routing
-│   ├── screens/                         # 17 feature modules (dashboard, portfolio, monthlyupdate, reports, expenses,
-│   │                                    # creditcards, cashback, moneylent, recurring, loans, insurance, calculators, ai,
-│   │                                    # categories, settings, security, more)
-│   └── theme/                           # Royal Blue / Indigo / Emerald Material 3 Theme, Color & Typography tokens
-└── util/                                # CloudBackupManager, AutoBackupManager, CreditCardStatementPdfParser,
-                                         # InvestmentStatementParser, MathExpressionEvaluator, FinancialPrivacyManager, SecurityManager
+```sh
+git clone https://github.com/pspcps1/Wealth-Management.git
+cd Wealth-Management
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
 ```
 
----
+Gradle 9.3.1 is pinned by the included wrapper. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Android generates a local debug key. A build signed with a different key cannot update an existing installation in place. Back up your data before changing builds. Release signing and optional Firebase features require your own configuration.
 
-## 🚀 Getting Started & Building
-
-### Prerequisites
-- **Android Studio** Ladybug / Meerkat or newer
-- **JDK 11+**
-- **Android SDK**: `minSdk = 24` (Android 7.0), `targetSdk = 36`, `compileSdk = 36`
-
-### Build & Run
-1. Clone the repository and open the project root in Android Studio:
-   ```bash
-   git clone https://github.com/pspcps/Wealth-Management-Portfolio-Tracker.git
-   ```
-2. Let Gradle sync dependencies.
-3. Build the debug APK or launch on an emulator/device:
-   ```bash
-   gradle assembleDebug
-   ```
-
-### Running Unit, Robolectric & Screenshot Tests
-All core calculations (`PortfolioCalculationsTest`, `CashbackRefundLogicTest`), Robolectric UI/database flows (`ExampleRobolectricTest`), and Roborazzi snapshot tests (`GreetingScreenshotTest`) run locally on the JVM without requiring an emulator:
-```bash
-gradle :app:testDebugUnitTest
-```
+Room schema 9 adds investment owners, income records, salary slips and annual declarations through a migration from version 8. Full JSON backups include those records. Store exported backups securely. Do not commit real statements, salary documents, local settings, signing files or backups.

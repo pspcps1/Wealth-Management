@@ -92,6 +92,14 @@ object CurrencyFormatter {
         return "$firstPart,$lastThree"
     }
 
+    fun formatPaise(amount: Double): String {
+        if (isMasked) return MASKED_FULL
+        val paise = java.math.BigDecimal.valueOf(kotlin.math.abs(amount))
+            .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
+        return (if (amount < 0) "-" else "") + "₹" +
+            formatIndianNumber(paise.substringBefore('.').toLong()) + "." + paise.substringAfter('.')
+    }
+
     fun parseAmount(input: String): Double {
         val cleaned = input.replace("₹", "").replace(",", "").trim()
         return cleaned.toDoubleOrNull() ?: 0.0

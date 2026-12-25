@@ -259,6 +259,7 @@ object DatabaseInitializer {
     }
 
     suspend fun ensureDefaultCategoriesExist(db: AppDatabase) {
+        db.portfolioDao().ensureSelf(Investor())
         val existingCategories = db.portfolioDao().getAllCategoriesList()
         val existingCategoryIds = existingCategories.map { it.id }.toSet()
         val defaultCategories = getDefaultCategories()
@@ -283,14 +284,6 @@ object DatabaseInitializer {
             db.expenseDao().insertExpenseCategories(missingExpenseCats)
         }
 
-        val existingFlows = db.portfolioDao().getAllRecurringCashFlowsList()
-        val hasFixedExpenses = existingFlows.any { it.type == "FIXED_EXPENSE" || it.type == "RECURRING_EXPENSE" }
-        if (!hasFixedExpenses) {
-            val defaultFixed = getDefaultRecurringCashFlows().filter { it.type == "FIXED_EXPENSE" }
-            defaultFixed.forEach { flow ->
-                db.portfolioDao().insertRecurringCashFlow(flow.copy(id = 0))
-            }
-        }
     }
 
     suspend fun populateInitialData(db: AppDatabase) {
@@ -303,6 +296,7 @@ object DatabaseInitializer {
         // Clear first to prevent duplicate entries
         db.portfolioDao().clearAllAssetMonthlyValues()
         db.portfolioDao().clearAllSnapshots()
+        db.portfolioDao().clearReceipts()
         db.portfolioDao().clearAllAssets()
         db.expenseDao().clearAllExpenses()
         db.portfolioDao().clearAllRecurringCashFlows()
@@ -585,8 +579,12 @@ object DatabaseInitializer {
     }
 
     suspend fun clearAllUserData(db: AppDatabase) {
+        db.portfolioDao().clearInvestors()
+        db.portfolioDao().clearSlips()
+        db.portfolioDao().clearPlans()
         db.portfolioDao().clearAllAssetMonthlyValues()
         db.portfolioDao().clearAllSnapshots()
+        db.portfolioDao().clearReceipts()
         db.portfolioDao().clearAllAssets()
         db.expenseDao().clearAllExpenses()
         db.portfolioDao().clearAllRecurringCashFlows()

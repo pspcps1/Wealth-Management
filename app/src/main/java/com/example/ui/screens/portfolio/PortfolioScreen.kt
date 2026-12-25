@@ -36,6 +36,8 @@ import java.time.LocalDate
 @Composable
 fun PortfolioScreen(
     viewModel: PortfolioViewModel,
+    profileName: String = "Household",
+    onImported: (String, String) -> Unit = { _, _ -> },
     onNavigateToMonthlyUpdate: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -99,7 +101,7 @@ fun PortfolioScreen(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${state.assetsWithHoldings.size} active holdings tracked",
+                            text = "$profileName · ${state.selectedSnapshotId} · ${state.assetsWithHoldings.size} holdings",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary,
                             maxLines = 1,
@@ -946,12 +948,7 @@ fun PortfolioScreen(
 
     // Broker Statement (Excel / CSV) Import Dialog
     if (showInvestmentImportDialog) {
-        InvestmentImportDialog(
-            onDismiss = { showInvestmentImportDialog = false },
-            onImportConfirmed = { statement, targetSnapshotId, updateExisting ->
-                viewModel.importInvestmentStatement(statement, targetSnapshotId, updateExisting)
-            }
-        )
+        InvestmentImportDialog(viewModel, { showInvestmentImportDialog = false }, onImported)
     }
 
     if (showTransferDialog) {

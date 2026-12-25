@@ -1,0 +1,106 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppDatabase
+import com.example.data.local.DatabaseInitializer
+import com.example.data.local.entity.*
+import com.example.data.repository.*
+import com.example.util.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LedgerIntegrationTest {
+    private lateinit var db: AppDatabase
+    private lateinit var repo: PortfolioRepository
+    private val jan = YearMonth.of(2026, 1)
+
+    @Before fun setup() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        repo = PortfolioRepository(db)
+        runBlocking { DatabaseInitializer.populateInitialData(db) }
+    }
+    @After fun close() = db.close()
+
+    @Test fun multiMonthPayrollIsAppliedExactlyOnceAndCanBeStopped() = runBlocking {
+        repo.ensureSnapshotsUpToCurrentMonth(jan)
+        assertTrue(repo.getAllRecurringCashFlowsList().isEmpty())
+        repo.configureCredits(Investor(), listOf(CreditRule(CreditKind.PF, 2000.50, null),
+            CreditRule(CreditKind.SALARY, 85000.0, null), CreditRule(CreditKind.MEAL, 1500.0, null)), jan)
+        assertTrue(repo.getValuesBySnapshotList("2026-01").isEmpty())
+        repeat(2) { repo.ensureSnapshotsUpToCurrentMonth(jan.plusMonths(3)) }
+        assertEquals(88500.50, repo.getValuesBySnapshotList("2026-02").sumOf { it.value }, .01)
+        assertEquals(3 * 88500.50, repo.getValuesBySnapshotList("2026-04").sumOf { it.value }, .01)
+        repo.applyMonthlySipsAndEmisForSnapshot("2026-04")
+        assertEquals(3 * 88500.50, repo.getValuesBySnapshotList("2026-04").sumOf { it.value }, .01)
+        repo.configureCredits(Investor(), listOf(CreditRule(CreditKind.MEAL, 0.0, null)), jan.plusMonths(3))
+        repo.ensureSnapshotsUpToCurrentMonth(jan.plusMonths(4))
+        assertEquals(87000.50, repo.getValuesBySnapshotList("2026-05").sumOf { it.contributions }, .01)
+    }
+
+    @Test fun statementUpdatesOnlyTheChosenPersonAndPreservesFlows() = runBlocking {
+        db.portfolioDao().saveInvestor(Investor("wife","Second"))
+        val file = InvestmentStatementParser.parseText("Symbol,ISIN,Invested,Market Value\nAlpha,INE123,100,118")
+        repo.importStatement(file, "2026-01", "self", false)
+        val v = repo.getValuesBySnapshotList("2026-01").single()
+        repo.saveAssetValue(v.copy(withdrawals = 10.0, notes = "[AUTO_SIP:12:2026-01]"))
+        val revised = file.copy(holdings = listOf(file.holdings.first().copy(currentValue = 119.5)))
+        repo.importStatement(revised, "2026-01", "wife", true)
+        assertEquals(2, repo.getAllAssetsList().size)
+        val another = file.holdings.single().copy(name = "Beta", identifier = "INE456")
+        val result = repo.importStatement(revised.copy(holdings = revised.holdings + another), "2026-01", "self", false)
+        assertEquals(0, result.updatedCount)
+        assertEquals(118.0, repo.getValuesBySnapshotList("2026-01").single { it.assetId == v.assetId }.value, .001)
+        repo.importStatement(revised, "2026-01", "self", true)
+        val updated = repo.getValuesBySnapshotList("2026-01").single { it.assetId == v.assetId }
+        assertEquals(119.5, updated.value, .001)
+        assertEquals(10.0, updated.withdrawals, .001)
+        assertTrue(updated.notes.contains("AUTO_SIP"))
+    }
+
+    @Test fun invalidSnapshotIsAtomic() = runBlocking {
+        val json = """{"snapshotId":"2026-03","holdings":[
+            {"categoryId":"bonds","name":"Alpha","currentValue":1},
+            {"categoryId":"bonds","name":"Alpha","currentValue":2}]}"""
+        assertFalse(SnapshotImporter.importSnapshotJson(repo, json).success)
+        assertTrue(repo.getAllAssetsList().isEmpty())
+        assertNull(repo.getSnapshotById("2026-03"))
+        assertNull(SnapshotImporter.parsePreview("""{"holdings":[]}"""))
+    }
+
+    @Test fun roundTripIncludesFamilyAndTaxData() = runBlocking {
+        val dao = db.portfolioDao()
+        val person = Investor("mother", "Mother")
+        dao.saveInvestor(person)
+        val slip = SalarySlip(person.id,"2026-05",50000.0,100.0,1000.0)
+        val plan = TaxPlan(person.id, 2026, age = 61, otherIncome = 4000.0)
+        dao.saveSlip(slip)
+        dao.savePlan(plan)
+        repo.ensureSnapshotsUpToCurrentMonth(jan)
+        val id = repo.saveAsset(AssetEntity(name = "Bond", categoryId = "bonds", ownerId = person.id, tdsPercent = 10.0))
+        val credit = IncomeReceipt("r1",id,"","2026-05-01","Interest",500.0,50.0,0.0)
+        dao.saveReceipt(credit)
+        val json = CloudBackupManager.createFullBackupJson(repo)
+        DatabaseInitializer.clearAllUserData(db)
+        val result = CloudBackupManager.restoreFullBackupJson(repo, json)
+        assertTrue(result.message, result.success)
+        assertTrue(dao.investors().first().contains(person))
+        assertEquals(slip, dao.slips().first().single())
+        assertEquals(plan, dao.plans().first().single())
+        assertEquals(credit, dao.receipts().single())
+        assertEquals(person.id, dao.getAllAssetsList().single().ownerId)
+        assertEquals(10.0, dao.getAllAssetsList().single().tdsPercent,.001)
+    }
+}

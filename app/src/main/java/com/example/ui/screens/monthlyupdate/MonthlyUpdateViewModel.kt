@@ -64,6 +64,11 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
         loadData()
     }
 
+    private var ownerId: String? = null
+    fun scopeTo(owner: String?, month: String) {
+        ownerId = owner
+        selectSnapshot(month)
+    }
     private fun loadData() {
         viewModelScope.launch {
             repository.ensureDefaults()
@@ -109,7 +114,8 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
 
     fun createNewSnapshot(year: Int, month: Int) {
         viewModelScope.launch {
-            val snapshotId = String.format("%04d-%02d", year, month)
+            val snapshotId = String.format(Locale.US, "%04d-%02d", year, month)
+            if (repository.getSnapshotById(snapshotId) != null) { selectSnapshot(snapshotId); return@launch }
             repository.saveSnapshot(
                 MonthlySnapshotEntity(
                     id = snapshotId,
@@ -130,7 +136,8 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
         preserveEdits: Map<Long, AssetItemEntry>? = null
     ) {
         // Ledger rule: An asset only belongs to a snapshot if its investment/creation month <= snapshotId
-        val eligibleAssets = assets.filter { asset ->
+        val activeOwner = ownerId
+        val eligibleAssets = assets.filter { activeOwner == null || it.ownerId == activeOwner }.filter { asset ->
             val startMonth = if (asset.investmentDate.length >= 7) {
                 asset.investmentDate.take(7)
             } else {
@@ -187,23 +194,23 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
                 ?: mostRecentPrior?.investedAmount
                 ?: asset.initialInvestedAmount
 
-            val (enteredValStr, enteredInvStr, isUpd) = if (currentVal != null && currentVal.value > 0) {
+            val (enteredValStr, enteredInvStr, isUpd) = if (currentVal != null) {
                 Triple(
-                    Math.round(currentVal.value).toString(),
-                    Math.round(if (currentVal.investedAmount > 0) currentVal.investedAmount else currentVal.value).toString(),
+                    MathExpressionEvaluator.formatPlain(currentVal.value),
+                    MathExpressionEvaluator.formatPlain(if (currentVal.investedAmount > 0) currentVal.investedAmount else currentVal.value),
                     true
                 )
             } else if (prevVal > 0) {
                 // Carry forward previous known value so user does not get zeroed out
                 Triple(
-                    Math.round(prevVal).toString(),
-                    Math.round(if (prevInvested > 0) prevInvested else prevVal).toString(),
+                    MathExpressionEvaluator.formatPlain(prevVal),
+                    MathExpressionEvaluator.formatPlain(if (prevInvested > 0) prevInvested else prevVal),
                     false
                 )
             } else if (asset.initialInvestedAmount > 0) {
                 Triple(
-                    Math.round(asset.initialInvestedAmount).toString(),
-                    Math.round(asset.initialInvestedAmount).toString(),
+                    MathExpressionEvaluator.formatPlain(asset.initialInvestedAmount),
+                    MathExpressionEvaluator.formatPlain(asset.initialInvestedAmount),
                     false
                 )
             } else {
@@ -215,8 +222,8 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
                 category = cat,
                 enteredValue = enteredValStr,
                 enteredInvested = enteredInvStr,
-                contributions = currentVal?.contributions?.let { if (it > 0) Math.round(it).toString() else "0" } ?: "0",
-                withdrawals = currentVal?.withdrawals?.let { if (it > 0) Math.round(it).toString() else "0" } ?: "0",
+                contributions = currentVal?.contributions?.let { if (it > 0) MathExpressionEvaluator.formatPlain(it) else "0" } ?: "0",
+                withdrawals = currentVal?.withdrawals?.let { if (it > 0) MathExpressionEvaluator.formatPlain(it) else "0" } ?: "0",
                 previousValue = prevVal,
                 previousInvested = prevInvested,
                 isUpdated = isUpd,
@@ -224,6 +231,7 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
             )
         }
 
+        if (activeOwner != ownerId || snapshotId != _uiState.value.selectedSnapshotId) return
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -332,8 +340,8 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
                 val updatedEntries = state.assetEntries.map { entry ->
                     val pVal = prevValues[entry.asset.id]?.value ?: entry.previousValue
                     val pInv = prevValues[entry.asset.id]?.investedAmount ?: entry.previousInvested
-                    val newEnteredVal = if (pVal > 0) Math.round(pVal).toString() else entry.enteredValue
-                    val newEnteredInv = if (pInv > 0) Math.round(pInv).toString() else entry.enteredInvested
+                    val newEnteredVal = if (pVal > 0) MathExpressionEvaluator.formatPlain(pVal) else entry.enteredValue
+                    val newEnteredInv = if (pInv > 0) MathExpressionEvaluator.formatPlain(pInv) else entry.enteredInvested
                     entry.copy(
                         enteredValue = newEnteredVal,
                         enteredInvested = newEnteredInv,
@@ -385,10 +393,10 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
                     month = existingSnap?.month ?: m,
                     notes = cleanedSnapNotes,
                     updatedAt = System.currentTimeMillis(),
-                    isReviewed = true
+                    isReviewed = ownerId == null || existingSnap?.isReviewed == true
                 )
             )
-            repository.markSnapshotReviewed(snapId)
+            if (ownerId == null) repository.markSnapshotReviewed(snapId)
 
             val existingValsByAsset = repository.getValuesBySnapshotList(snapId).associateBy { it.assetId }
             val valuesToSave = state.assetEntries.mapNotNull { entry ->
@@ -477,7 +485,7 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
                     isReviewed = true
                 )
             )
-            repository.markSnapshotReviewed(snapId)
+            if (ownerId == null) repository.markSnapshotReviewed(snapId)
 
             val existingAssetVal = repository.getValuesBySnapshotList(snapId).firstOrNull { it.assetId == entry.asset.id }
             val preservedNotes = sanitizeReviewedNotes(
@@ -539,7 +547,7 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
         val snapId = _uiState.value.selectedSnapshotId
         if (snapId.isEmpty()) return
         viewModelScope.launch {
-            repository.markSnapshotReviewed(snapId)
+            if (ownerId == null) repository.markSnapshotReviewed(snapId)
             _uiState.update { it.copy(saveSuccessMessage = "Snapshot $snapId marked as reviewed") }
         }
     }
@@ -652,12 +660,13 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
 
     fun addNewAsset(name: String, categoryId: String, initialValue: String, initialInvested: String = "", notes: String) {
         viewModelScope.launch {
-            val valAmount = initialValue.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
-            val invAmount = initialInvested.filter { it.isDigit() }.toDoubleOrNull() ?: valAmount
+            val valAmount = MathExpressionEvaluator.evaluate(initialValue) ?: 0.0
+            val invAmount = MathExpressionEvaluator.evaluate(initialInvested) ?: valAmount
             val snapId = _uiState.value.selectedSnapshotId
             val defaultDate = if (snapId.isNotBlank()) "$snapId-01" else SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
             val newAsset = AssetEntity(
+                ownerId = ownerId ?: "self",
                 categoryId = categoryId,
                 name = name,
                 notes = notes,

@@ -6,6 +6,60 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PortfolioDao {
+    @Query("SELECT * FROM income_receipts ORDER BY receivedDate DESC, id")
+    fun observeReceipts(): Flow<List<IncomeReceipt>>
+
+    @Query("SELECT * FROM income_receipts")
+    suspend fun receipts(): List<IncomeReceipt>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveReceipt(receipt: IncomeReceipt)
+
+    @Delete
+    suspend fun deleteReceipt(receipt: IncomeReceipt)
+
+    @Query("DELETE FROM income_receipts WHERE assetId = :assetId")
+    suspend fun deleteReceipts(assetId: Long)
+
+    @Query("DELETE FROM income_receipts")
+    suspend fun clearReceipts()
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun ensureSelf(investor: Investor)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveInvestor(investor: Investor)
+
+    @Query("SELECT * FROM investors ORDER BY id = 'self' DESC, name")
+    fun investors(): Flow<List<Investor>>
+
+    @Query("UPDATE assets SET ownerId = :ownerId WHERE id = :assetId")
+    suspend fun assign(assetId: Long, ownerId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveSlip(slip: SalarySlip)
+
+    @Delete
+    suspend fun deleteSlip(slip: SalarySlip)
+
+    @Query("SELECT * FROM salary_slips ORDER BY month DESC")
+    fun slips(): Flow<List<SalarySlip>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun savePlan(plan: TaxPlan)
+
+    @Query("SELECT * FROM tax_plans")
+    fun plans(): Flow<List<TaxPlan>>
+
+    @Query("DELETE FROM investors")
+    suspend fun clearInvestors()
+
+    @Query("DELETE FROM salary_slips")
+    suspend fun clearSlips()
+
+    @Query("DELETE FROM tax_plans")
+    suspend fun clearPlans()
+
     // Categories
     @Query("SELECT * FROM categories ORDER BY orderIndex ASC, name ASC")
     fun getAllCategories(): Flow<List<CategoryEntity>>

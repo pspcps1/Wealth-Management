@@ -163,45 +163,42 @@ object SnapshotExporter {
         sips: List<RecurringCashFlowEntity>
     ): String {
         val valuesByAsset = values.associateBy { it.assetId }
-        val jsonBuilder = StringBuilder()
-        jsonBuilder.append("{\n")
-        jsonBuilder.append("  \"snapshotId\": \"$snapshotId\",\n")
-        jsonBuilder.append("  \"snapshotLabel\": \"$snapshotLabel\",\n")
-        jsonBuilder.append("  \"exportedAt\": \"${SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date())}\",\n")
-        jsonBuilder.append("  \"totalPortfolioValue\": $totalPortfolioValue,\n")
-        jsonBuilder.append("  \"holdings\": [\n")
-
-        assets.forEachIndexed { index, asset ->
-            val v = valuesByAsset[asset.id]
-            val currentVal = v?.value ?: 0.0
-            val investedVal = if (v != null && v.investedAmount > 0) v.investedAmount else asset.initialInvestedAmount
-            val comma = if (index < assets.size - 1) "," else ""
-            jsonBuilder.append("    {\n")
-            jsonBuilder.append("      \"assetId\": ${asset.id},\n")
-            jsonBuilder.append("      \"categoryId\": \"${asset.categoryId}\",\n")
-            jsonBuilder.append("      \"name\": \"${asset.name.replace("\"", "\\\"")}\",\n")
-            jsonBuilder.append("      \"investedAmount\": $investedVal,\n")
-            jsonBuilder.append("      \"currentValue\": $currentVal,\n")
-            jsonBuilder.append("      \"status\": \"${asset.status}\"\n")
-            jsonBuilder.append("    }$comma\n")
+        val holdings = org.json.JSONArray()
+        for (asset in assets) {
+            val v = valuesByAsset[asset.id] ?: continue
+            holdings.put(org.json.JSONObject().apply {
+                put("assetId", asset.id)
+                put("ownerId", asset.ownerId)
+                put("categoryId", asset.categoryId)
+                put("name", asset.name)
+                put("status", asset.status)
+                put("investmentDate", asset.investmentDate)
+                put("investedAmount", v.investedAmount)
+                put("currentValue", v.value)
+                put("contributions", v.contributions)
+                put("withdrawals", v.withdrawals)
+            })
         }
-        jsonBuilder.append("  ],\n")
-        jsonBuilder.append("  \"recurringSips\": [\n")
-        sips.forEachIndexed { index, sip ->
-            val comma = if (index < sips.size - 1) "," else ""
-            jsonBuilder.append("    {\n")
-            jsonBuilder.append("      \"id\": ${sip.id},\n")
-            jsonBuilder.append("      \"name\": \"${sip.name.replace("\"", "\\\"")}\",\n")
-            jsonBuilder.append("      \"type\": \"${sip.type}\",\n")
-            jsonBuilder.append("      \"monthlyAmount\": ${sip.monthlyAmount},\n")
-            jsonBuilder.append("      \"startMonth\": \"${sip.startMonth}\",\n")
-            jsonBuilder.append("      \"endMonth\": ${if (sip.endMonth != null) "\"${sip.endMonth}\"" else "null"},\n")
-            jsonBuilder.append("      \"isActive\": ${sip.isActive}\n")
-            jsonBuilder.append("    }$comma\n")
+        val recurring = org.json.JSONArray()
+        for (sip in sips.filterNot { it.notes.startsWith("Payroll/") }) {
+            recurring.put(org.json.JSONObject().apply {
+                put("id", sip.id)
+                put("name", sip.name)
+                put("type", sip.type)
+                put("monthlyAmount", sip.monthlyAmount)
+                put("startMonth", sip.startMonth)
+                put("endMonth", sip.endMonth ?: org.json.JSONObject.NULL)
+                put("isActive", sip.isActive)
+            })
         }
-        jsonBuilder.append("  ]\n")
-        jsonBuilder.append("}")
-        return jsonBuilder.toString()
+        return org.json.JSONObject().apply {
+            put("snapshotId", snapshotId)
+            put("snapshotLabel", snapshotLabel)
+            put("exportedAt", java.time.Instant.now().toString())
+            put("totalPortfolioValue", totalPortfolioValue)
+            put("holdings", holdings)
+            put("recurringSips", recurring)
+        }.toString(2)
     }
 
     fun exportSnapshotCsv(context: Context, snapshotId: String, snapshotLabel: String, categories: List<CategoryEntity>, assets: List<AssetEntity>, values: List<AssetMonthlyValueEntity>, sips: List<RecurringCashFlowEntity>) {

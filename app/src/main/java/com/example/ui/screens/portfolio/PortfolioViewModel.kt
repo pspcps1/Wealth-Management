@@ -9,6 +9,12 @@ import com.example.data.local.entity.AssetMonthlyValueEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.MonthlySnapshotEntity
 import com.example.data.repository.PortfolioRepository
+import com.example.data.repository.importStatement
+import com.example.data.repository.planStatement
+import com.example.data.local.entity.Investor
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.collectLatest
 import com.example.domain.finance.AssetXirrSummary
 import com.example.domain.finance.XirrEngine
 import com.example.util.InvestmentImportResult
@@ -56,6 +62,14 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db)
 
+    var ownerId: String? = null
+        private set
+    val people = db.portfolioDao().investors().stateIn(viewModelScope, SharingStarted.Eagerly, listOf(Investor()))
+    fun scopeTo(owner: String?, month: String) {
+        ownerId = owner
+        selectSnapshot(month)
+    }
+
     private val _uiState = MutableStateFlow(PortfolioUiState())
     val uiState: StateFlow<PortfolioUiState> = _uiState.asStateFlow()
 
@@ -68,10 +82,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             combine(
                 repository.getAllSnapshots(),
                 repository.getAllCategories(),
-                repository.getAllAssets()
-            ) { snapshots, categories, assets ->
+                repository.getAllAssets(),
+                db.portfolioDao().getAllValues(),
+                db.portfolioDao().observeReceipts()
+            ) { snapshots, categories, assets, _, _ ->
                 Triple(snapshots, categories, assets)
-            }.collect { (snapshots, categories, assets) ->
+            }.collectLatest { (snapshots, categories, assets) ->
                 val activeSnapId = _uiState.value.selectedSnapshotId.ifEmpty {
                     snapshots.lastOrNull()?.id ?: ""
                 }
@@ -110,10 +126,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
         val activeSnap = sortedSnapshots.firstOrNull { it.id == snapshotId } ?: sortedSnapshots.lastOrNull()
         val asOfDate = activeSnap?.let {
-            "${it.year}-${String.format("%02d", it.month)}-28"
+            minOf(java.time.YearMonth.parse(it.id).atEndOfMonth(), java.time.LocalDate.now()).toString()
         } ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-        val holdings = assets.mapNotNull { asset ->
+        val receipts = db.portfolioDao().receipts().groupBy { it.assetId }
+        val holdings = assets.filter { (ownerId == null || it.ownerId == ownerId) && it.status == "ACTIVE" }.mapNotNull { asset ->
             // Ledger rule: An asset only exists in snapshotId if its start month <= snapshotId
             val assetStartMonth = if (asset.investmentDate.length >= 7) {
                 asset.investmentDate.take(7)
@@ -141,7 +158,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 .filter { it.snapshotId <= snapshotId }
                 .maxByOrNull { it.snapshotId }
 
-            val curVal = curItem?.value
+            val curVal = if (asset.categoryId == "money_lent") (curItem ?: mostRecentPriorEntry)?.investedAmount ?: asset.initialInvestedAmount else curItem?.value
                 ?: mostRecentPriorEntry?.value
                 ?: asset.initialInvestedAmount
 
@@ -160,10 +177,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 historicalValues = histVals,
                 snapshots = snapshots,
                 currentValue = curVal,
-                asOfSnapshotId = snapshotId.ifEmpty { null }
+                asOfSnapshotId = snapshotId.ifEmpty { null },
+                receipts = receipts[asset.id].orEmpty()
             )
 
-            val effectiveInvested = if (xirrSummary.totalInvested > 0) xirrSummary.totalInvested else curInvested
+            val effectiveInvested = curInvested
 
             AssetWithHolding(
                 asset = asset,
@@ -191,13 +209,14 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
         // Portfolio XIRR (active assets)
         val activeHoldings = holdings.filter { it.asset.status == "ACTIVE" }
-        val portfolioXirr = XirrEngine.calculateAggregatedXirr(activeHoldings.mapNotNull { it.xirrSummary }, asOfDate)
+        val portfolioXirr = XirrEngine.calculateAggregatedXirr(activeHoldings.filter { it.category.groupType in setOf("INVESTMENT","RETIREMENT") && it.category.id != "money_lent" }.mapNotNull { it.xirrSummary }, asOfDate)
 
         val totalInvested = activeHoldings.sumOf { it.investedAmount }
         val totalCurrentVal = activeHoldings.sumOf { it.currentValue }
         val totalGainLoss = totalCurrentVal - totalInvested
         val totalReturnPct = if (totalInvested > 0) (totalGainLoss / totalInvested) * 100.0 else null
 
+        if (snapshotId != _uiState.value.selectedSnapshotId) return
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -213,7 +232,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectSnapshot(snapshotId: String) {
-        _uiState.update { it.copy(selectedSnapshotId = snapshotId) }
+        _uiState.update { it.copy(selectedSnapshotId = snapshotId, isLoading = true) }
         viewModelScope.launch {
             val assets = repository.getAllAssetsList()
             val categories = repository.getAllCategoriesList()
@@ -257,11 +276,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun importJsonSnapshot(jsonString: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString)
+            val result = com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString)
+            android.widget.Toast.makeText(getApplication<Application>(), result.message, android.widget.Toast.LENGTH_LONG).show()
             val assets = repository.getAllAssetsList()
             val categories = repository.getAllCategoriesList()
             val snapshots = repository.getAllSnapshotsList()
-            val activeSnapId = snapshots.lastOrNull()?.id ?: _uiState.value.selectedSnapshotId
+            val activeSnapId = result.snapshotId.ifEmpty { _uiState.value.selectedSnapshotId }
             _uiState.update { it.copy(selectedSnapshotId = activeSnapId) }
             refreshHoldings(activeSnapId, assets, categories, snapshots)
         }
@@ -304,117 +324,14 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    suspend fun preview(statement: ParsedInvestmentStatement, owner: String) =
+        planStatement(statement.holdings, repository.getAllAssetsList(), owner)
+
     suspend fun importInvestmentStatement(
-        statement: ParsedInvestmentStatement,
-        targetSnapshotId: String,
-        updateExisting: Boolean
+        statement: ParsedInvestmentStatement, month: String, owner: String, update: Boolean
     ): InvestmentImportResult {
-        val snapId = targetSnapshotId.ifEmpty { statement.targetSnapshotId }.ifEmpty { "2026-09" }
-        val parts = snapId.split("-")
-        val year = parts.getOrNull(0)?.toIntOrNull() ?: 2026
-        val month = parts.getOrNull(1)?.toIntOrNull() ?: 9
-
-        var snap = repository.getSnapshotById(snapId)
-        if (snap == null) {
-            snap = MonthlySnapshotEntity(
-                id = snapId,
-                year = year,
-                month = month,
-                notes = "Imported from ${statement.investmentType.displayName} statement on ${SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())}",
-                updatedAt = System.currentTimeMillis()
-            )
-            repository.saveSnapshot(snap)
-        }
-
-        repository.ensureDefaults()
-        val existingAssets = repository.getAllAssetsList()
-        val assetMap = existingAssets.associateBy { it.name.trim().lowercase() }.toMutableMap()
-
-        var importedCount = 0
-        var updatedCount = 0
-        val newValues = mutableListOf<AssetMonthlyValueEntity>()
-
-        for (holding in statement.holdings) {
-            val cleanKey = holding.name.trim().lowercase()
-            val existing = assetMap[cleanKey]
-
-            val currentAmount = if (holding.currentValue > 0.0) holding.currentValue else holding.investedAmount
-            val investedAmount = if (holding.investedAmount > 0.0) holding.investedAmount else currentAmount
-
-            val assetId: Long = if (existing != null && updateExisting) {
-                val updatedNotes = if (holding.identifier.isNotEmpty()) {
-                    val prefix = if (holding.categoryId == "mutual_funds") "Folio: " else "ISIN: "
-                    if (existing.notes.contains(holding.identifier)) existing.notes
-                    else if (existing.notes.isBlank()) "$prefix${holding.identifier}"
-                    else "${existing.notes} | $prefix${holding.identifier}"
-                } else existing.notes
-
-                val updatedAsset = existing.copy(
-                    notes = updatedNotes,
-                    initialInvestedAmount = if (existing.initialInvestedAmount <= 0.0 && investedAmount > 0.0) investedAmount else existing.initialInvestedAmount,
-                    investmentDate = if (existing.investmentDate.isBlank() && holding.investmentDate.isNotBlank()) holding.investmentDate else existing.investmentDate.ifEmpty { "$snapId-01" }
-                )
-                repository.updateAsset(updatedAsset)
-                updatedCount++
-                existing.id
-            } else if (existing != null) {
-                existing.id
-            } else {
-                val notes = buildString {
-                    if (holding.amcOrIssuer.isNotBlank()) append(holding.amcOrIssuer)
-                    if (holding.identifier.isNotBlank()) {
-                        if (isNotEmpty()) append(" • ")
-                        val prefix = if (holding.categoryId == "mutual_funds") "Folio: " else "ISIN: "
-                        append(prefix).append(holding.identifier)
-                    }
-                    if (holding.units > 0.0) {
-                        if (isNotEmpty()) append(" • ")
-                        append("Units: ${holding.units}")
-                    }
-                }
-                val holdingDate = holding.investmentDate.ifEmpty { statement.statementDate.ifEmpty { "$snapId-01" } }
-                val newAsset = AssetEntity(
-                    name = holding.name,
-                    categoryId = holding.categoryId,
-                    notes = notes,
-                    status = "ACTIVE",
-                    initialInvestedAmount = investedAmount,
-                    investmentDate = holdingDate
-                )
-                val id = repository.saveAsset(newAsset)
-                assetMap[cleanKey] = newAsset.copy(id = id)
-                importedCount++
-                id
-            }
-
-            newValues.add(
-                AssetMonthlyValueEntity(
-                    assetId = assetId,
-                    snapshotId = snapId,
-                    value = currentAmount,
-                    investedAmount = investedAmount,
-                    notes = if (holding.units > 0) "Units: ${holding.units}" else ""
-                )
-            )
-        }
-
-        repository.saveAssetValues(newValues)
-
-        // Reload UI state
-        val assets = repository.getAllAssetsList()
-        val categories = repository.getAllCategoriesList()
-        val snapshots = repository.getAllSnapshotsList()
-        _uiState.update { it.copy(selectedSnapshotId = snapId) }
-        refreshHoldings(snapId, assets, categories, snapshots)
-
-        return InvestmentImportResult(
-            success = true,
-            message = "Successfully imported ${statement.holdings.size} holdings into $snapId ($importedCount new, $updatedCount updated)",
-            importedCount = importedCount,
-            updatedCount = updatedCount,
-            snapshotId = snapId,
-            totalInvested = statement.totalInvested,
-            totalValue = statement.totalCurrentValue
-        )
+        val result = repository.importStatement(statement, month, owner, update)
+        selectSnapshot(month)
+        return result
     }
 }

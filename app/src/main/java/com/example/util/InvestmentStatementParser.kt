@@ -31,7 +31,8 @@ data class ParsedInvestmentHolding(
     val currentValue: Double = 0.0,
     val pnl: Double = 0.0,
     val xirrPercent: Double? = null,
-    val investmentDate: String = ""
+    val investmentDate: String = "",
+    val costKnown: Boolean = true
 )
 
 data class ParsedInvestmentStatement(
@@ -39,7 +40,7 @@ data class ParsedInvestmentStatement(
     val investorName: String = "",
     val clientOrPan: String = "",
     val statementDate: String = "", // "YYYY-MM-DD"
-    val targetSnapshotId: String = "2026-09", // "YYYY-MM"
+    val targetSnapshotId: String = "", // "YYYY-MM"
     val totalInvested: Double = 0.0,
     val totalCurrentValue: Double = 0.0,
     val totalPnl: Double = 0.0,
@@ -303,6 +304,7 @@ object InvestmentStatementParser {
             }
             i++
         }
+        require(!inQuotes) { "Unclosed quote in CSV." }
         result.add(cur.toString().trim())
         return result
     }
@@ -329,7 +331,8 @@ object InvestmentStatementParser {
     private fun detectStatementType(rows: List<List<String>>): InvestmentStatementType {
         for (row in rows.take(30)) {
             val joined = row.joinToString(" ").lowercase()
-            if (joined.contains("stock name") || joined.contains("isin") || joined.contains("unrealised p&l") || joined.contains("stocks as on")) {
+            if (joined.contains("scheme name") || joined.contains("folio") || joined.contains("fund name")) return InvestmentStatementType.MUTUAL_FUNDS
+            if (joined.contains("symbol") || joined.contains("stock name") || joined.contains("isin") || joined.contains("unrealised p&l") || joined.contains("stocks as on")) {
                 return InvestmentStatementType.STOCKS
             }
             if (joined.contains("scheme name") || joined.contains("amc") || joined.contains("folio no") || joined.contains("groww mutual fund")) {
@@ -385,7 +388,7 @@ object InvestmentStatementParser {
         var headerRowIndex = -1
         for (i in rows.indices) {
             val row = rows[i]
-            if (row.any { it.contains("Scheme Name", ignoreCase = true) || it.equals("Scheme", ignoreCase = true) }) {
+            if (row.any { it.contains("Scheme Name", ignoreCase = true) || it.contains("fund name", true) || it.equals("Scheme", ignoreCase = true) }) {
                 headerRowIndex = i
                 break
             }
@@ -429,29 +432,12 @@ object InvestmentStatementParser {
                 val folioNo = if (folioCol >= 0) row.getOrNull(folioCol)?.trim() ?: "" else ""
                 val units = if (unitsCol >= 0) cleanNumber(row.getOrNull(unitsCol)) else 0.0
                 val nav = if (navCol >= 0) cleanNumber(row.getOrNull(navCol)) else 0.0
-                var invested = if (investedCol >= 0) cleanNumber(row.getOrNull(investedCol)) else 0.0
-                var currentVal = if (currentValCol >= 0) cleanNumber(row.getOrNull(currentValCol)) else 0.0
-                val pnlVal = if (returnsCol >= 0) cleanNumber(row.getOrNull(returnsCol)) else null
-                val xirr = if (xirrCol >= 0) cleanPercentage(row.getOrNull(xirrCol)) else null
-
-                // Fallback calculations so currentVal is never 0 if information is available
-                if (currentVal <= 0.0 && units > 0.0 && nav > 0.0) {
-                    currentVal = units * nav
-                }
-                if (currentVal <= 0.0 && invested > 0.0 && pnlVal != null && pnlVal != 0.0) {
-                    currentVal = invested + pnlVal
-                }
-                if (currentVal <= 0.0 && invested > 0.0) {
-                    currentVal = invested
-                }
-                if (invested <= 0.0 && currentVal > 0.0 && pnlVal != null && pnlVal != 0.0) {
-                    invested = currentVal - pnlVal
-                }
-                if (invested <= 0.0 && currentVal > 0.0) {
-                    invested = currentVal
-                }
-
-                val pnl = pnlVal ?: (currentVal - invested)
+                if (schemeName.lowercase().trimEnd(':') in setOf("grand total", "total", "sub total", "subtotal")) continue
+                val amounts = amounts(row, investedCol, currentValCol, returnsCol, units, 0.0, nav, r + 1, headerRow)
+                val invested = amounts.first ?: amounts.second
+                val currentVal = amounts.second
+                val pnl = currentVal - invested
+                val xirr = cleanPercentage(row.getOrNull(xirrCol))
 
                 holdings.add(
                     ParsedInvestmentHolding(
@@ -465,14 +451,14 @@ object InvestmentStatementParser {
                         currentValue = currentVal,
                         pnl = pnl,
                         xirrPercent = xirr,
-                        investmentDate = statementDate
+                        costKnown = amounts.first != null
                     )
                 )
             }
         }
 
         // Compute aggregates if summary row wasn't present
-        if (totalInvested <= 0.0 && holdings.isNotEmpty()) {
+        if (holdings.isNotEmpty()) {
             totalInvested = holdings.sumOf { it.investedAmount }
             totalCurrent = holdings.sumOf { it.currentValue }
             totalPnl = holdings.sumOf { it.pnl }
@@ -537,7 +523,7 @@ object InvestmentStatementParser {
         var headerRowIndex = -1
         for (i in rows.indices) {
             val row = rows[i]
-            if (row.any { it.contains("Stock Name", ignoreCase = true) || it.contains("ISIN", ignoreCase = true) }) {
+            if (row.any { it.contains("Stock Name", ignoreCase = true) || it.contains("symbol", true) || it.contains("ISIN", ignoreCase = true) }) {
                 headerRowIndex = i
                 break
             }
@@ -550,7 +536,7 @@ object InvestmentStatementParser {
             val stockCol = headerRow.indexOfFirst { it.contains("stock") || it.contains("symbol") || it.contains("company") || it.contains("instrument") || it.contains("security") }
             val isinCol = headerRow.indexOfFirst { it.contains("isin") }
             val qtyCol = headerRow.indexOfFirst { it.contains("quantity") || it.contains("qty") || it.contains("shares") || it.contains("units") }
-            val avgBuyCol = headerRow.indexOfFirst { it.contains("average buy") || it.contains("avg buy") || it.contains("avg. cost") || it.contains("buy avg") || it.contains("buy price") }
+            val avgBuyCol = headerRow.indexOfFirst { it.contains("avg. price") || it.contains("average price") || it.contains("average buy") || it.contains("avg buy") || it.contains("avg. cost") || it.contains("buy avg") || it.contains("buy price") }
             val buyValCol = headerRow.indexOfFirst { it.contains("buy value") || it.contains("invested") || it.contains("cost value") || it.contains("total cost") || it.contains("amount invested") }
             val closingPriceCol = headerRow.indexOfFirst { it.contains("ltp") || it.contains("cmp") || it.contains("closing price") || it.contains("market price") || it.contains("last price") || it.contains("rate") }
             val closingValCol = headerRow.indexOfFirst {
@@ -572,30 +558,11 @@ object InvestmentStatementParser {
                 val isin = if (isinCol >= 0) row.getOrNull(isinCol)?.trim() ?: "" else ""
                 val qty = if (qtyCol >= 0) cleanNumber(row.getOrNull(qtyCol)) else 0.0
                 val avgBuy = if (avgBuyCol >= 0) cleanNumber(row.getOrNull(avgBuyCol)) else 0.0
-                var buyVal = if (buyValCol >= 0) cleanNumber(row.getOrNull(buyValCol)) else 0.0
-                if (buyVal <= 0.0 && qty > 0.0 && avgBuy > 0.0) buyVal = qty * avgBuy
-
-                val closingPrice = if (closingPriceCol >= 0) cleanNumber(row.getOrNull(closingPriceCol)) else 0.0
-                var closingVal = if (closingValCol >= 0) cleanNumber(row.getOrNull(closingValCol)) else 0.0
-                if (closingVal <= 0.0 && qty > 0.0 && closingPrice > 0.0) closingVal = qty * closingPrice
-
-                val pnlVal = if (pnlCol >= 0) cleanNumber(row.getOrNull(pnlCol)) else null
-                
-                // Fallbacks so closingVal and buyVal are robust
-                if (closingVal <= 0.0 && buyVal > 0.0 && pnlVal != null && pnlVal != 0.0) {
-                    closingVal = buyVal + pnlVal
-                }
-                if (closingVal <= 0.0 && buyVal > 0.0) {
-                    closingVal = buyVal
-                }
-                if (buyVal <= 0.0 && closingVal > 0.0 && pnlVal != null && pnlVal != 0.0) {
-                    buyVal = closingVal - pnlVal
-                }
-                if (buyVal <= 0.0 && closingVal > 0.0) {
-                    buyVal = closingVal
-                }
-
-                val pnl = pnlVal ?: (closingVal - buyVal)
+                if (stockName.lowercase().trimEnd(':') in setOf("grand total", "total", "sub total", "subtotal")) continue
+                val amounts = amounts(row, buyValCol, closingValCol, pnlCol, qty, avgBuy, cleanNumber(row.getOrNull(closingPriceCol)), r + 1, headerRow)
+                val invested = amounts.first ?: amounts.second
+                val currentVal = amounts.second
+                val pnl = currentVal - invested
 
                 holdings.add(
                     ParsedInvestmentHolding(
@@ -605,16 +572,16 @@ object InvestmentStatementParser {
                         identifier = isin,
                         units = qty,
                         avgBuyPrice = avgBuy,
-                        investedAmount = buyVal,
-                        currentValue = closingVal,
+                        investedAmount = invested,
+                        currentValue = currentVal,
                         pnl = pnl,
-                        investmentDate = statementDate
+                        costKnown = amounts.first != null
                     )
                 )
             }
         }
 
-        if (totalInvested <= 0.0 && holdings.isNotEmpty()) {
+        if (holdings.isNotEmpty()) {
             totalInvested = holdings.sumOf { it.investedAmount }
             totalCurrent = holdings.sumOf { it.currentValue }
             totalPnl = holdings.sumOf { it.pnl }
@@ -659,7 +626,27 @@ object InvestmentStatementParser {
                 return "${parts[0]}-${parts[1].padStart(2, '0')}"
             }
         }
-        return SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date())
+        return SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+    }
+
+    private fun amounts(
+        row: List<String>, cost: Int, market: Int, pnl: Int, qty: Double, avg: Double,
+        price: Double, line: Int, header: List<String>
+    ): Pair<Double?, Double> {
+        fun read(col: Int): Double? {
+            val raw = row.getOrNull(col)?.trim() ?: return null
+            if (raw.isBlank() || raw in listOf("-", "N/A", "--")) return null
+            val number = raw.replace(",", "").replace("₹", "").replace("INR", "", true).trim()
+                .replace("(", "-").replace(")", "").toDoubleOrNull()
+            return requireNotNull(number?.takeIf { it.isFinite() }) { "Check the amount in row $line." }
+        }
+        val paid = read(cost) ?: (qty * avg).takeIf { it > 0 }
+        val value = read(market) ?: (qty * price).takeIf { it > 0 }
+        val change = if ((paid == null || value == null) && pnl >= 0 && "%" !in header[pnl] &&
+            row.getOrNull(pnl)?.contains('%') == false) read(pnl) else null
+        val closing = value ?: if (paid != null && change != null) paid + change else null
+        require(closing != null && closing.isFinite() && closing >= 0) { "Missing or invalid current value in row $line." }
+        return (paid ?: change?.let { closing - it }) to closing
     }
 
     fun cleanNumber(value: String?): Double {
@@ -674,75 +661,5 @@ object InvestmentStatementParser {
         val num = clean.toDoubleOrNull() ?: return null
         // If Excel formatted as decimal (e.g. 0.1408), convert to percent 14.08
         return if (num > 0.0 && num < 1.0 && !value.contains("%")) num * 100.0 else num
-    }
-
-    /**
-     * Built-in sample data matching the user's uploaded Mutual Fund statement image.
-     */
-    fun getSampleMutualFundStatement(): ParsedInvestmentStatement {
-        val holdings = listOf(
-            ParsedInvestmentHolding("Quant ELSS Tax Saver Fund Direct Growth", "mutual_funds", "ELSS", "Quant Mutual Fund", "51013135874", 378.596, 0.0, 122993.20, 174964.28, 51971.08, 14.08, "2026-09-11"),
-            ParsedInvestmentHolding("Motilal Oswal Large and Midcap Fund Direct Growth", "mutual_funds", "Large & MidCap", "Motilal Oswal Mutual Fund", "910169995342", 122.417, 0.0, 4999.76, 5094.76, 95.01, null, "2026-09-11"),
-            ParsedInvestmentHolding("Quant Multi Asset Allocation Fund Direct Growth", "mutual_funds", "Multi Asset Allocation", "Quant Mutual Fund", "51012203791", 269.591, 0.0, 39997.87, 48959.67, 8961.80, 14.20, "2026-09-11"),
-            ParsedInvestmentHolding("Nippon India Multi Cap Fund Direct Growth", "mutual_funds", "Multi Cap", "Nippon India Mutual Fund", "477248187591", 36.894, 0.0, 12012.62, 12179.53, 166.91, 6.09, "2026-09-11"),
-            ParsedInvestmentHolding("ICICI Prudential Healthcare Fund Direct Growth", "mutual_funds", "Sectoral", "ICICI Prudential Mutual Fund", "46052403", 42.488, 0.0, 1999.91, 1977.39, -22.52, null, "2026-09-11"),
-            ParsedInvestmentHolding("Motilal Oswal Midcap Fund Direct Growth", "mutual_funds", "Mid Cap", "Motilal Oswal Mutual Fund", "91037411012", 109.876, 0.0, 12269.62, 13260.43, 990.81, 11.70, "2026-09-11"),
-            ParsedInvestmentHolding("Invesco India Large Cap Fund Direct Growth", "mutual_funds", "Large Cap", "Invesco Mutual Fund", "31048960472", 56.171, 0.0, 4999.78, 4900.36, -99.42, -18.90, "2026-09-11"),
-            ParsedInvestmentHolding("ICICI Prudential Commodities Fund Direct Growth", "mutual_funds", "Thematic", "ICICI Prudential Mutual Fund", "16897853", 875.785, 0.0, 32998.35, 45234.30, 12235.95, 14.90, "2026-09-11"),
-            ParsedInvestmentHolding("Canara Robeco Small Cap Fund Direct Growth", "mutual_funds", "Small Cap", "Canara Robeco Mutual Fund", "17752587395", 280.421, 0.0, 11880.53, 12904.97, 1024.45, 12.03, "2026-09-11"),
-            ParsedInvestmentHolding("Mirae Asset Midcap Fund Direct Growth", "mutual_funds", "Mid Cap", "Mirae Asset Mutual Fund", "77756971872", 4632.709, 0.0, 128993.46, 204714.78, 75721.31, 17.92, "2026-09-11"),
-            ParsedInvestmentHolding("Motilal Oswal Large and Midcap Fund Direct Growth (SIP)", "mutual_funds", "Large & MidCap", "Motilal Oswal Mutual Fund", "91037411012", 1102.142, 0.0, 39998.04, 45869.06, 5871.01, 26.91, "2026-09-11"),
-            ParsedInvestmentHolding("Edelweiss Recently Listed IPO Fund Direct Growth", "mutual_funds", "Thematic", "Edelweiss Mutual Fund", "91019803433", 875.991, 0.0, 24181.04, 31605.23, 7424.18, 15.63, "2026-09-11"),
-            ParsedInvestmentHolding("Mirae Asset Midcap Fund Direct Growth (Lump)", "mutual_funds", "Mid Cap", "Mirae Asset Mutual Fund", "78891043906", 223.978, 0.0, 9999.50, 9897.36, -102.13, null, "2026-09-11"),
-            ParsedInvestmentHolding("ICICI Prudential BHARAT 22 FOF Direct Growth", "mutual_funds", "Thematic", "ICICI Prudential Mutual Fund", "16897853", 414.191, 0.0, 13072.38, 13734.12, 661.74, 4.27, "2026-09-11"),
-            ParsedInvestmentHolding("Quant Dynamic Asset Allocation Fund Direct Growth", "mutual_funds", "Dynamic Asset Allocation", "Quant Mutual Fund", "51012203791", 723.577, 0.0, 12285.53, 12357.90, 72.37, 8.78, "2026-09-11"),
-            ParsedInvestmentHolding("Nippon India Small Cap Fund Direct Growth", "mutual_funds", "Small Cap", "Nippon India Mutual Fund", "477248187591", 421.506, 0.0, 64996.50, 88281.90, 23285.40, 14.86, "2026-09-11")
-        )
-
-        return ParsedInvestmentStatement(
-            investmentType = InvestmentStatementType.MUTUAL_FUNDS,
-            investorName = "Prakash Choudhary",
-            clientOrPan = "PAN: BBOPC6002J",
-            statementDate = "2026-09-11",
-            targetSnapshotId = "2026-09",
-            totalInvested = 1802615.27,
-            totalCurrentValue = 2124213.85,
-            totalPnl = 321598.58,
-            totalXirr = 13.71,
-            rawRowCount = 40,
-            holdings = holdings
-        )
-    }
-
-    /**
-     * Built-in sample data matching the user's uploaded Stock statement image.
-     */
-    fun getSampleStockStatement(): ParsedInvestmentStatement {
-        val holdings = listOf(
-            ParsedInvestmentHolding("GROWWAMC - GROWWHOSPI", "indian_stocks", "", "GROWWAMC", "INF666M01OD9", 28.0, 53.26, 1491.28, 1474.20, -17.08, null, "2026-09-10"),
-            ParsedInvestmentHolding("ICICIPRAMC - ICICIBANKP", "indian_stocks", "", "ICICIPRAMC", "INF109KC18U7", 351.0, 27.86, 9778.86, 9666.54, -112.32, null, "2026-09-10"),
-            ParsedInvestmentHolding("MIRAEAMC - MAFANG", "indian_stocks", "", "MIRAEAMC", "INF769K01HF4", 26.0, 164.15, 4267.90, 5868.20, 1600.30, null, "2026-09-10"),
-            ParsedInvestmentHolding("MOTILAL OS NASDAQ100 ETF", "indian_stocks", "ETF", "MOTILAL OS", "INF247L01AP3", 18.0, 236.23, 4252.14, 5997.78, 1745.64, null, "2026-09-10"),
-            ParsedInvestmentHolding("MOTILALAMC - MODEFENCE", "indian_stocks", "ETF", "MOTILALAMC", "INF247L01DJ0", 211.0, 92.06, 19424.66, 22707.82, 3283.16, null, "2026-09-10"),
-            ParsedInvestmentHolding("NIP IND ETF HANGSENG BEES", "indian_stocks", "ETF", "NIP IND", "INF204KB19I1", 30.0, 508.11, 15243.30, 13981.80, -1261.50, null, "2026-09-10"),
-            ParsedInvestmentHolding("NIP IND ETF NIFTY BEES", "indian_stocks", "ETF", "NIP IND", "INF204KB14I2", 65.0, 280.45, 18229.25, 17366.05, -863.20, null, "2026-09-10"),
-            ParsedInvestmentHolding("RELIANCE INDUSTRIES LTD", "indian_stocks", "Equity", "RELIANCE", "INE002A01018", 1.0, 1314.00, 1314.00, 1274.00, -40.00, null, "2026-09-10"),
-            ParsedInvestmentHolding("TATA MOTORS LIMITED", "indian_stocks", "Equity", "TATA", "INE1TAE01010", 25.0, 116.65, 2916.25, 10981.25, 8065.00, null, "2026-09-10"),
-            ParsedInvestmentHolding("TATAAML-TATAGOLD", "indian_stocks", "Gold ETF", "TATAAML", "INF277KA1976", 166.0, 14.84, 2463.44, 2461.78, -1.66, null, "2026-09-10"),
-            ParsedInvestmentHolding("TATAAML-TATSILV", "indian_stocks", "Silver ETF", "TATAAML", "INF277KA1984", 109.0, 22.54, 2456.86, 2473.21, 16.35, null, "2026-09-10")
-        )
-
-        return ParsedInvestmentStatement(
-            investmentType = InvestmentStatementType.STOCKS,
-            investorName = "Prakash Choudhary",
-            clientOrPan = "Client: 2234657868",
-            statementDate = "2026-09-10",
-            targetSnapshotId = "2026-09",
-            totalInvested = 81841.31,
-            totalCurrentValue = 94252.63,
-            totalPnl = 12411.32,
-            rawRowCount = 25,
-            holdings = holdings
-        )
     }
 }

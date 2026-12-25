@@ -1,0 +1,67 @@
+package com.example.domain.finance
+
+import com.example.data.local.entity.*
+import java.time.YearMonth
+
+data class Capital(val added: Double, val removed: Double, val estimated: Boolean = false) {
+    val net get() = added - removed
+}
+
+// Use recorded flows first. Statement-only cost changes are an approximation of cash flows.
+fun AssetMonthlyValueEntity.capital(previous: AssetMonthlyValueEntity?, principal: Double = 0.0): Capital {
+    if (contributions > 0 || withdrawals > 0 || principal > 0)
+        return Capital(contributions, maxOf(principal, withdrawals))
+    val difference = if (previous == null) investedAmount.takeIf { it > 0 } ?: value
+        else if (previous.investedAmount > 0 && investedAmount > 0) investedAmount - previous.investedAmount else 0.0
+    return Capital(maxOf(0.0, difference), maxOf(0.0, -difference), difference != 0.0)
+}
+
+data class Performance(
+    val asset: AssetEntity, val closing: Double, val opening: Double?, val capital: Capital,
+    val gross: Double, val cost: Double, val stale: Boolean, val cash: Boolean
+) {
+    val gain = if (opening == null || stale || cash) null else (closing - opening - capital.net + gross).paise()
+    val percent = if (gain == null || opening == null || opening <= 0.0) null else gain / opening * 100
+}
+
+data class MonthlyReview(val month: YearMonth, val rows: List<Performance>, val receipts: List<IncomeReceipt>) {
+    val assets = rows.sumOf { it.closing }
+    val ranked = rows.filter { it.percent != null }.sortedByDescending { it.percent }
+    val gain = ranked.sumOf { it.gain ?: 0.0 }
+    val net = receipts.sumOf { it.gross - it.tds }
+    val gross = receipts.sumOf { it.gross }
+    val tds = receipts.sumOf { it.tds }
+    val principal = receipts.sumOf { it.principal }
+}
+
+class ReviewLedger(
+    val assets: List<AssetEntity>,
+    values: List<AssetMonthlyValueEntity>,
+    categories: List<CategoryEntity>,
+    receipts: List<IncomeReceipt>
+) {
+    private val history = values.groupBy { it.assetId }.mapValues { (_, rows) -> rows.sortedBy { it.snapshotId } }
+    private val groups = categories.associate { it.id to it.groupType }
+    private val ids = assets.map { it.id }.toSet()
+    val credits = receipts.filter { it.assetId in ids }
+
+    fun month(period: YearMonth): MonthlyReview {
+        val key = period.toString()
+        val received = credits.filter { it.receivedDate.startsWith(key) }
+        val byAsset = received.groupBy { it.assetId }
+        val rows = assets.mapNotNull { asset ->
+            val records = history[asset.id].orEmpty()
+            val value = records.lastOrNull { it.snapshotId <= key } ?: return@mapNotNull null
+            if (asset.status != "ACTIVE" && (period >= YearMonth.now() || value.snapshotId != key)) return@mapNotNull null
+            val previous = records.lastOrNull { it.snapshotId == period.minusMonths(1).toString() }
+            val payouts = byAsset[asset.id].orEmpty()
+            val flow = value.capital(previous, payouts.sumOf { it.principal })
+            val cash = groups[asset.categoryId] in setOf("CASH", "BENEFIT") || asset.categoryId == "money_lent"
+            val stale = value.snapshotId != key || value.notes.startsWith("Auto-copied from ") ||
+                previous?.notes?.startsWith("Auto-copied from ") == true
+            val closing = if (asset.categoryId == "money_lent") value.investedAmount else value.value
+            Performance(asset, closing, previous?.value, flow, payouts.sumOf { it.gross }, value.investedAmount, stale, cash)
+        }
+        return MonthlyReview(period, rows, received)
+    }
+}

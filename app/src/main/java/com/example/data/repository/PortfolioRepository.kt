@@ -1,9 +1,15 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
 import com.example.data.local.AppDatabase
 import com.example.data.local.DatabaseInitializer
 import com.example.data.local.entity.*
 import com.example.domain.engine.UnifiedFinancialEngine
+import com.example.domain.finance.IncomeSchedule
+import com.example.domain.finance.Capital
+import com.example.domain.finance.capital
+import com.example.domain.finance.amountDue
+import java.time.YearMonth
 import com.example.domain.model.*
 import kotlinx.coroutines.flow.Flow
 import java.text.DateFormatSymbols
@@ -12,7 +18,8 @@ import java.util.Locale
 
 class PortfolioRepository(private val db: AppDatabase) {
 
-    private val portfolioDao = db.portfolioDao()
+    internal val portfolioDao = db.portfolioDao()
+    internal suspend fun <T> transaction(block: suspend () -> T) = db.withTransaction(block)
     private val expenseDao = db.expenseDao()
     private val loanDao = db.loanDao()
 
@@ -32,77 +39,29 @@ class PortfolioRepository(private val db: AppDatabase) {
      * created by carrying forward the previous month's asset values.
      * Auto-copied snapshots are marked with isReviewed = false until the user reviews & saves.
      */
-    suspend fun ensureSnapshotsUpToCurrentMonth(): List<String> {
-        val cal = Calendar.getInstance()
-        val currentYear = cal.get(Calendar.YEAR)
-        val currentMonth = cal.get(Calendar.MONTH) + 1 // 1..12
-        val currentSnapshotId = String.format(Locale.US, "%04d-%02d", currentYear, currentMonth)
-
-        val existingSnapshots = portfolioDao.getAllSnapshotsList()
-        val createdIds = mutableListOf<String>()
-
-        if (existingSnapshots.isEmpty()) {
-            val currentSnap = MonthlySnapshotEntity(
-                id = currentSnapshotId,
-                year = currentYear,
-                month = currentMonth,
-                notes = "Initial current month snapshot",
-                updatedAt = System.currentTimeMillis(),
-                isReviewed = true
-            )
-            portfolioDao.insertSnapshot(currentSnap)
-            createdIds.add(currentSnapshotId)
-            return createdIds
-        }
-
-        val sorted = existingSnapshots.sortedWith(compareBy({ it.year }, { it.month }))
-        val latest = sorted.last()
-
-        var iterYear = latest.year
-        var iterMonth = latest.month
-        var prevSnapshotId = latest.id
-
-        while ((iterYear < currentYear) || (iterYear == currentYear && iterMonth < currentMonth)) {
-            iterMonth++
-            if (iterMonth > 12) {
-                iterMonth = 1
-                iterYear++
-            }
-            val nextSnapshotId = String.format(Locale.US, "%04d-%02d", iterYear, iterMonth)
-            val alreadyExists = existingSnapshots.any { it.id == nextSnapshotId }
-            if (!alreadyExists) {
-                val newSnapshot = MonthlySnapshotEntity(
-                    id = nextSnapshotId,
-                    year = iterYear,
-                    month = iterMonth,
-                    notes = "Auto-copied from $prevSnapshotId",
-                    updatedAt = System.currentTimeMillis(),
-                    isReviewed = false
-                )
-                portfolioDao.insertSnapshot(newSnapshot)
-                createdIds.add(nextSnapshotId)
-
-                // Copy asset values forward from prevSnapshotId
-                val prevValues = portfolioDao.getValuesBySnapshotList(prevSnapshotId)
-                if (prevValues.isNotEmpty()) {
-                    val copiedValues = prevValues.map { pv ->
-                        AssetMonthlyValueEntity(
-                            assetId = pv.assetId,
-                            snapshotId = nextSnapshotId,
-                            value = pv.value,
-                            investedAmount = pv.investedAmount,
-                            contributions = 0.0,
-                            withdrawals = 0.0,
-                            notes = "Auto-copied from $prevSnapshotId"
-                        )
-                    }
-                    portfolioDao.insertAssetValues(copiedValues)
+    suspend fun ensureSnapshotsUpToCurrentMonth(today: YearMonth = YearMonth.now()): List<String> = transaction {
+        val snapshots = portfolioDao.getAllSnapshotsList().filter { it.id <= today.toString() }
+        val created = mutableListOf<String>()
+        var period = snapshots.lastOrNull()?.let { runCatching { YearMonth.parse(it.id) }.getOrNull() } ?: today
+        var prior = snapshots.dropLast(1).lastOrNull()?.id
+        while (period <= today) {
+            val id = period.toString()
+            if (portfolioDao.getSnapshotById(id) == null) {
+                val notes = prior?.let { "Auto-copied from $it" } ?: ""
+                portfolioDao.insertSnapshot(MonthlySnapshotEntity(id, period.year, period.monthValue,
+                    notes = notes, isReviewed = prior == null))
+                if (prior != null) {
+                    portfolioDao.insertAssetValues(portfolioDao.getValuesBySnapshotList(prior).map {
+                        it.copy(snapshotId = id, contributions = 0.0, withdrawals = 0.0, notes = notes)
+                    })
                 }
+                created += id
             }
-            prevSnapshotId = nextSnapshotId
+            postCredits(id, prior)
+            prior = id
+            period = period.plusMonths(1)
         }
-
-        return createdIds
+        created
     }
 
     suspend fun restoreDefaultCategories() {
@@ -145,6 +104,7 @@ class PortfolioRepository(private val db: AppDatabase) {
         for (flow in linkedFlows) {
             portfolioDao.deleteRecurringCashFlow(flow)
         }
+        portfolioDao.deleteReceipts(asset.id)
         portfolioDao.deleteValuesByAsset(asset.id)
         portfolioDao.deleteAsset(asset)
     }
@@ -209,8 +169,12 @@ class PortfolioRepository(private val db: AppDatabase) {
             asset.payoutFrequency != "AT_MATURITY" &&
             (asset.payoutType == "INTEREST_ONLY" || asset.payoutType == "INTEREST_AND_PRINCIPAL")
 
+        if (!hasPeriodicInterestPayout) {
+            existingFlows.filter { it.type == "INTEREST_PAYOUT" && it.notes.startsWith("Auto-synced") }
+                .forEach { portfolioDao.deleteRecurringCashFlow(it) }
+        }
         if (hasPeriodicInterestPayout && asset.initialInvestedAmount > 0.0) {
-            val monthlyInterest = (asset.initialInvestedAmount * (asset.interestRate / 100.0)) / 12.0
+            val monthlyInterest = ((asset.faceValue.takeIf { it > 0 } ?: asset.initialInvestedAmount) * (asset.interestRate / 100.0)) / 12.0
             val periodInstallment = when (asset.payoutFrequency.uppercase(Locale.US)) {
                 "QUARTERLY" -> monthlyInterest * 3.0
                 "HALF_YEARLY" -> monthlyInterest * 6.0
@@ -247,12 +211,12 @@ class PortfolioRepository(private val db: AppDatabase) {
      * Applies active SIPs & RDs to their linked/matching assets in [snapshotId],
      * and reduces active Loan balances by the principal component of their monthly EMI.
      */
-    suspend fun applyMonthlySipsAndEmisForSnapshot(snapshotId: String): String {
-        if (snapshotId.isBlank()) return "Please select a valid month snapshot first."
+    suspend fun applyMonthlySipsAndEmisForSnapshot(snapshotId: String): String = transaction {
+        if (snapshotId.isBlank()) return@transaction "Please select a valid month snapshot first."
 
         val allAssets = portfolioDao.getAllAssetsList().filter { it.status == "ACTIVE" }
         val allFlows = portfolioDao.getAllRecurringCashFlowsList().filter {
-            it.isActive && isFlowActiveInMonth(it, snapshotId) &&
+            it.isActive && !it.notes.startsWith("Payroll/") && isFlowActiveInMonth(it, snapshotId) &&
             it.type in setOf("SIP", "RD", "RECURRING_INVESTMENT", "PPF_EPF_CONTRIBUTION")
         }
         val currentVals = portfolioDao.getValuesBySnapshotList(snapshotId).associateBy { it.assetId }.toMutableMap()
@@ -265,14 +229,13 @@ class PortfolioRepository(private val db: AppDatabase) {
         var totalSipAppliedAmount = 0.0
 
         for (flow in allFlows) {
-            if (flow.monthlyAmount <= 0.0) continue
-            val targetAsset = flow.assetId?.let { id -> allAssets.firstOrNull { it.id == id } }
-                ?: allAssets.firstOrNull {
-                    it.categoryId == flow.categoryId &&
-                    (flow.name.contains(it.name, ignoreCase = true) || it.name.contains(flow.name, ignoreCase = true))
+            val due = flow.amountDue(snapshotId)
+            if (due <= 0.0) continue
+            val targetAsset = if (flow.assetId != null) allAssets.singleOrNull { it.id == flow.assetId }
+                else allAssets.singleOrNull {
+                    it.categoryId == flow.categoryId && flow.name.contains(it.name, ignoreCase = true)
                 }
-                ?: allAssets.firstOrNull { it.categoryId == flow.categoryId }
-                ?: continue
+            if (targetAsset == null) continue
 
             val existing = currentVals[targetAsset.id]
             val marker = "[AUTO_SIP:${flow.id}:$snapshotId]"
@@ -290,16 +253,16 @@ class PortfolioRepository(private val db: AppDatabase) {
             val updatedVal = AssetMonthlyValueEntity(
                 assetId = targetAsset.id,
                 snapshotId = snapshotId,
-                value = baseVal + flow.monthlyAmount,
-                investedAmount = baseInv + flow.monthlyAmount,
-                contributions = baseContrib + flow.monthlyAmount,
+                value = baseVal + due,
+                investedAmount = baseInv + due,
+                contributions = baseContrib + due,
                 withdrawals = existing?.withdrawals ?: 0.0,
                 notes = "${existing?.notes ?: ""} $marker".trim()
             )
             portfolioDao.insertAssetValue(updatedVal)
             currentVals[targetAsset.id] = updatedVal
             appliedSipCount++
-            totalSipAppliedAmount += flow.monthlyAmount
+            totalSipAppliedAmount += due
         }
 
         // Apply Loan EMIs (principal reduction) for active loans
@@ -328,7 +291,7 @@ class PortfolioRepository(private val db: AppDatabase) {
             }
         }
 
-        return when {
+        when {
             appliedSipCount == 0 && appliedLoanCount == 0 ->
                 "All active SIPs/RDs and Loan EMIs are already applied for $snapshotId."
             else ->
@@ -403,8 +366,14 @@ class PortfolioRepository(private val db: AppDatabase) {
         val totalSip = activeFlows.filter { it.type == "SIP" || it.type == "RECURRING_INVESTMENT" || it.type == "PPF_EPF_CONTRIBUTION" }
             .sumOf { it.monthlyAmount }
         val totalRd = activeFlows.filter { it.type == "RD" }.sumOf { it.monthlyAmount }
-        val totalInterestPayout = activeFlows.filter { it.type == "INTEREST_PAYOUT" }.sumOf { it.monthlyAmount }
-        val totalPrincipalPayout = activeFlows.filter { it.type == "PRINCIPAL_PAYOUT" }.sumOf { it.monthlyAmount }
+        val period = monthId?.let { YearMonth.parse(it) }
+        val scheduled = if (period == null) emptyList() else portfolioDao.getAllAssetsList()
+            .filter { it.status == "ACTIVE" }.flatMap { IncomeSchedule.payouts(it, period) }
+        val manual = activeFlows.filterNot { period != null && it.notes.startsWith("Auto-synced") }
+        val totalInterestPayout = scheduled.sumOf { it.net } + manual.filter { it.type == "INTEREST_PAYOUT" }
+            .sumOf { if (monthId != null) it.amountDue(monthId) else it.monthlyAmount }
+        val totalPrincipalPayout = scheduled.sumOf { it.principal } + manual.filter { it.type == "PRINCIPAL_PAYOUT" }
+            .sumOf { if (monthId != null) it.amountDue(monthId) else it.monthlyAmount }
         val totalSalary = activeFlows.filter { it.type == "SALARY" }.sumOf { it.monthlyAmount }
         val totalMealCoupon = activeFlows.filter { it.type == "MEAL_COUPON" }.sumOf { it.monthlyAmount }
         val totalOther = activeFlows.filter { it.type == "OTHER" }.sumOf { it.monthlyAmount }
@@ -485,26 +454,39 @@ class PortfolioRepository(private val db: AppDatabase) {
         timeRange: TimeRangeOption
     ): MonthlySnapshotEntity? {
         if (allSnapshots.isEmpty()) return null
-        val sorted = allSnapshots.sortedWith(compareBy({ it.year }, { it.month }))
-        val currentIndex = sorted.indexOfFirst { it.id == currentSnapshotId }
-        if (currentIndex == -1) return null
-
-        return when (timeRange) {
-            TimeRangeOption.MOM -> if (currentIndex > 0) sorted[currentIndex - 1] else null
-            TimeRangeOption.THREE_MONTHS -> {
-                val targetIndex = currentIndex - 3
-                if (targetIndex >= 0) sorted[targetIndex] else if (currentIndex > 0) sorted[0] else null
-            }
-            TimeRangeOption.SIX_MONTHS -> {
-                val targetIndex = currentIndex - 6
-                if (targetIndex >= 0) sorted[targetIndex] else if (currentIndex > 0) sorted[0] else null
-            }
-            TimeRangeOption.TWELVE_MONTHS -> {
-                val targetIndex = currentIndex - 12
-                if (targetIndex >= 0) sorted[targetIndex] else if (currentIndex > 0) sorted[0] else null
-            }
-            TimeRangeOption.ALL_TIME -> if (currentIndex > 0) sorted[0] else null
+        if (timeRange == TimeRangeOption.ALL_TIME) {
+            return allSnapshots.filter { it.id < currentSnapshotId }.minByOrNull { it.id }
         }
+        val period = runCatching { YearMonth.parse(currentSnapshotId) }.getOrNull() ?: return null
+        val target = period.minusMonths(timeRange.monthsBack.toLong()).toString()
+        return allSnapshots.firstOrNull { it.id == target }
+    }
+
+    // Accumulate each recorded flow once, even across multiple months. Never add a
+    // planned SIP to a balance which already includes that SIP.
+    private suspend fun capitalByAsset(start: String?, end: String): Map<Long, Capital> {
+        if (start == null) return emptyMap()
+        return portfolioDao.getAllValuesList().filter { it.snapshotId <= end }.groupBy { it.assetId }.mapValues { (_, history) ->
+            val sorted = history.sortedBy { it.snapshotId }
+            var prior: AssetMonthlyValueEntity? = null
+            var added = 0.0
+            var removed = 0.0
+            for (value in sorted) {
+                if (value.snapshotId > start) {
+                    val flow = value.capital(prior)
+                    added += flow.added
+                    removed += flow.removed
+                }
+                prior = value
+            }
+            Capital(added, removed)
+        }
+    }
+
+    private fun List<AssetMonthlyValueEntity>.recognized(assets: List<AssetEntity>): Map<Long, AssetMonthlyValueEntity> {
+        val byId = assets.associateBy { it.id }
+        return map { if (byId[it.assetId]?.categoryId == "money_lent") it.copy(value = it.investedAmount) else it }
+            .associateBy { it.assetId }
     }
 
     // Helper to check if a category is included in a Portfolio View
@@ -531,7 +513,7 @@ class PortfolioRepository(private val db: AppDatabase) {
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = portfolioDao.getAllAssetsList()
         val allSips = portfolioDao.getAllRecurringCashFlowsList()
-        val currentValues = portfolioDao.getValuesBySnapshotList(snapshotId).associateBy { it.assetId }
+        val currentValues = portfolioDao.getValuesBySnapshotList(snapshotId).recognized(allAssets)
 
         val includedCategories = allCategories.filter { isCategoryIncludedInView(it, view) }.map { it.id }.toSet()
         val includedAssets = allAssets.filter { includedCategories.contains(it.categoryId) }.map { it.id }.toSet()
@@ -543,45 +525,20 @@ class PortfolioRepository(private val db: AppDatabase) {
 
         val compSnapshot = findComparisonSnapshot(allSnapshots, snapshotId, timeRange)
         val compValues = if (compSnapshot != null) {
-            portfolioDao.getValuesBySnapshotList(compSnapshot.id).associateBy { it.assetId }
+            portfolioDao.getValuesBySnapshotList(compSnapshot.id).recognized(allAssets)
         } else {
             emptyMap()
         }
         val totalPrevious = compValues.filterKeys { includedAssets.contains(it) }.values.sumOf { it.value }
-        val totalPrevInvested = compValues.filterKeys { includedAssets.contains(it) }.values.sumOf {
-            if (it.investedAmount > 0) it.investedAmount else it.value
-        }
-
-        // Active SIPs for the current snapshot period that fall under the view
-        val activeSips = allSips.filter { flow ->
-            flow.isActive &&
-            isFlowActiveInMonth(flow, snapshotId) &&
-            includedCategories.contains(flow.categoryId) &&
-            (flow.type == "SIP" || flow.type == "RECURRING_INVESTMENT" || flow.type == "PPF_EPF_CONTRIBUTION")
-        }
-        val totalSipInflows = activeSips.sumOf { it.monthlyAmount }
-        val totalContributions = currentValues.filterKeys { includedAssets.contains(it) }.values.sumOf { it.contributions }
-        val totalWithdrawals = currentValues.filterKeys { includedAssets.contains(it) }.values.sumOf { it.withdrawals }
-
-        // Capital Inflow & New Investment Adjustment:
-        // When new stocks/assets are bought from bank account:
-        // Invested cost basis increases from totalPrevInvested to totalInvested.
-        // This new capital taken from bank must NOT be treated as organic market returns!
-        val investedIncrease = if (totalInvested > totalPrevInvested && totalPrevInvested > 0) {
-            totalInvested - totalPrevInvested
-        } else 0.0
-
-        val netCapitalInflows = maxOf(investedIncrease, totalSipInflows + totalContributions - totalWithdrawals)
-        val organicDiff = (totalCurrent - totalPrevious) - netCapitalInflows
-        val organicGrowthPct = if (totalPrevious > 0) (organicDiff / totalPrevious) * 100.0 else null
-
-        val growth = GrowthMetric(
-            currentValue = totalCurrent,
-            previousValue = totalPrevious,
-            sipInflows = totalSipInflows,
-            contributions = totalContributions + (if (investedIncrease > totalSipInflows) investedIncrease - totalSipInflows else 0.0),
-            withdrawals = totalWithdrawals
-        )
+        val totalSipInflows = allSips.filter { it.categoryId in includedCategories &&
+            it.type in setOf("SIP", "RD", "RECURRING_INVESTMENT", "PPF_EPF_CONTRIBUTION")
+        }.sumOf { it.amountDue(snapshotId) }
+        val flows = capitalByAsset(compSnapshot?.id, snapshotId).filterKeys { it in includedAssets }.values
+        val growth = GrowthMetric(currentValue = totalCurrent, previousValue = totalPrevious,
+            contributions = flows.sumOf { it.added }, withdrawals = flows.sumOf { it.removed })
+        val netCapitalInflows = growth.netCapitalInflows
+        val organicDiff = if (compSnapshot != null) growth.organicDiff else 0.0
+        val organicGrowthPct = growth.organicGrowthPercentage
 
         // Investment Return Metric:
         // Must ONLY be calculated on true investment & retirement assets (Stocks, MFs, EPF, Gold, Bonds, etc.)
@@ -607,7 +564,7 @@ class PortfolioRepository(private val db: AppDatabase) {
             flow.isActive && isFlowActiveInMonth(flow, snapshotId) && flow.type == "SALARY"
         }.sumOf { it.monthlyAmount }
         val monthExpenses = expenseDao.getExpensesBySnapshotList(snapshotId).sumOf { it.amount }
-        val netMonthlySavings = (activeSalary - monthExpenses).coerceAtLeast(0.0)
+        val netMonthlySavings = activeSalary - monthExpenses
 
         val compLabel = compSnapshot?.let { formatSnapshotLabel(it.id) }
 
@@ -640,11 +597,11 @@ class PortfolioRepository(private val db: AppDatabase) {
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = portfolioDao.getAllAssetsList()
         val allSips = portfolioDao.getAllRecurringCashFlowsList()
-        val currentValues = portfolioDao.getValuesBySnapshotList(snapshotId).associateBy { it.assetId }
+        val currentValues = portfolioDao.getValuesBySnapshotList(snapshotId).recognized(allAssets)
 
         val compSnapshot = findComparisonSnapshot(allSnapshots, snapshotId, timeRange)
         val compValues = if (compSnapshot != null) {
-            portfolioDao.getValuesBySnapshotList(compSnapshot.id).associateBy { it.assetId }
+            portfolioDao.getValuesBySnapshotList(compSnapshot.id).recognized(allAssets)
         } else {
             emptyMap()
         }
@@ -652,7 +609,7 @@ class PortfolioRepository(private val db: AppDatabase) {
 
         val includedCategories = allCategories.filter { isCategoryIncludedInView(it, view) }
         val assetsByCategory = allAssets.groupBy { it.categoryId }
-        val sipsByCategory = allSips.filter { isFlowActiveInMonth(it, snapshotId) }.groupBy { it.categoryId }
+        val flows = capitalByAsset(compSnapshot?.id, snapshotId)
 
         return includedCategories.map { category ->
             val assetsInCat = assetsByCategory[category.id] ?: emptyList()
@@ -663,19 +620,7 @@ class PortfolioRepository(private val db: AppDatabase) {
                 if (it.investedAmount > 0) it.investedAmount else it.value 
             }
             val prevVal = compValues.filterKeys { assetIdsInCat.contains(it) }.values.sumOf { it.value }
-            val prevInvestedVal = compValues.filterKeys { assetIdsInCat.contains(it) }.values.sumOf {
-                if (it.investedAmount > 0) it.investedAmount else it.value
-            }
-
-            val catSips = sipsByCategory[category.id]?.sumOf { it.monthlyAmount } ?: 0.0
-            val catContributions = currentValues.filterKeys { assetIdsInCat.contains(it) }.values.sumOf { it.contributions }
-            val catWithdrawals = currentValues.filterKeys { assetIdsInCat.contains(it) }.values.sumOf { it.withdrawals }
-
-            // Adjusted for new investments transferred from bank / SIP:
-            val investedDiff = if (investedVal > prevInvestedVal && prevInvestedVal > 0) (investedVal - prevInvestedVal) else 0.0
-            val netCatCapital = maxOf(investedDiff, catSips + catContributions - catWithdrawals)
-            val organicDiff = (currentVal - prevVal) - netCatCapital
-            val organicGrowthPercentage = if (prevVal > 0) (organicDiff / prevVal) * 100.0 else null
+            val categoryFlows = flows.filterKeys { it in assetIdsInCat }.values
 
             CategoryGrowthItem(
                 category = category,
@@ -685,12 +630,8 @@ class PortfolioRepository(private val db: AppDatabase) {
                 investedAmount = investedVal,
                 gainLossAmount = currentVal - investedVal,
                 returnPercentage = if (investedVal > 0) ((currentVal - investedVal) / investedVal) * 100.0 else null,
-                sipInflows = catSips,
-                contributions = catContributions + (if (investedDiff > catSips) investedDiff - catSips else 0.0),
-                withdrawals = catWithdrawals,
-                netCapitalInflows = netCatCapital,
-                organicDiff = organicDiff,
-                organicGrowthPercentage = organicGrowthPercentage,
+                contributions = categoryFlows.sumOf { it.added },
+                withdrawals = categoryFlows.sumOf { it.removed },
                 comparisonLabel = compLabel
             )
         }.filter { it.currentValue > 0 || it.previousValue > 0 || it.assetCount > 0 }
@@ -733,7 +674,7 @@ class PortfolioRepository(private val db: AppDatabase) {
         val includedAssets = allAssets.filter { includedCategories.contains(it.categoryId) }.map { it.id }.toSet()
 
         return allSnapshots.map { snapshot ->
-            val valuesInSnapshot = allValues[snapshot.id] ?: emptyList()
+            val valuesInSnapshot = allValues[snapshot.id].orEmpty().recognized(allAssets).values
             val totalPortfolio = valuesInSnapshot
                 .filter { includedAssets.contains(it.assetId) }
                 .sumOf { it.value }
@@ -745,8 +686,7 @@ class PortfolioRepository(private val db: AppDatabase) {
             val expensesInSnapshot = allExpenses[snapshot.id] ?: emptyList()
             val totalExpense = expensesInSnapshot.sumOf { it.amount }
 
-            val sipsInMonth = allSips.filter { isFlowActiveInMonth(it, snapshot.id) && includedCategories.contains(it.categoryId) }
-                .sumOf { it.monthlyAmount }
+            val sipsInMonth = valuesInSnapshot.filter { it.assetId in includedAssets }.sumOf { it.contributions - it.withdrawals }
 
             val monthName = DateFormatSymbols().shortMonths.getOrNull(snapshot.month - 1) ?: "${snapshot.month}"
             val shortYear = snapshot.year.toString().takeLast(2)
@@ -1011,29 +951,25 @@ class PortfolioRepository(private val db: AppDatabase) {
         isExternalDeposit: Boolean = false,
         closeSourceAsset: Boolean = false,
         notes: String = ""
-    ): String {
-        if (amount <= 0.0) return "Please enter a valid amount greater than 0"
-        if (snapshotId.isEmpty()) return "Please select a valid month snapshot"
-        if (fromAssetId == null && toAssetId == null) return "Source or Destination asset must be specified"
+    ): String = transaction {
+        if (!amount.isFinite() || amount <= 0.0) return@transaction "Please enter a valid amount greater than 0"
+        if (snapshotId.isEmpty()) return@transaction "Please select a valid month snapshot"
+        if (fromAssetId == null && toAssetId == null) return@transaction "Source or Destination asset must be specified"
 
-        // Ensure snapshot entity exists while preserving existing notes/review status
-        val existingSnap = getSnapshotById(snapshotId)
-        val parts = snapshotId.split("-")
-        val y = parts.getOrNull(0)?.toIntOrNull() ?: 2026
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: 8
-        saveSnapshot(
-            MonthlySnapshotEntity(
-                id = snapshotId,
-                year = existingSnap?.year ?: y,
-                month = existingSnap?.month ?: m,
-                notes = existingSnap?.notes ?: "",
-                updatedAt = System.currentTimeMillis(),
-                isReviewed = existingSnap?.isReviewed ?: true
-            )
-        )
-
+        val period = runCatching { YearMonth.parse(snapshotId) }.getOrNull() ?: return@transaction "Invalid month"
         val currentValues = getValuesBySnapshotList(snapshotId).associateBy { it.assetId }
         val allAssets = getAllAssetsList().associateBy { it.id }
+        if (fromAssetId == toAssetId || listOfNotNull(fromAssetId, toAssetId).any { it !in allAssets })
+            return@transaction "Choose two different valid accounts."
+        if (fromAssetId != null) {
+            val available = currentValues[fromAssetId]?.value ?: portfolioDao.getAllValuesList()
+                .filter { it.assetId == fromAssetId && it.snapshotId < snapshotId }.maxByOrNull { it.snapshotId }?.value
+                ?: allAssets.getValue(fromAssetId).initialInvestedAmount
+            if (amount > available || closeSourceAsset && kotlin.math.abs(amount - available) > .005)
+                return@transaction "Check the source balance. Closing requires transferring its full value."
+        }
+        if (getSnapshotById(snapshotId) == null)
+            saveSnapshot(MonthlySnapshotEntity(snapshotId, period.year, period.monthValue))
 
         // 1. Process Source Asset (Redemption / Outflow / Liquidation)
         if (fromAssetId != null && fromAssetId > 0) {
@@ -1047,7 +983,7 @@ class PortfolioRepository(private val db: AppDatabase) {
 
             val newWithdrawals = (existingSourceVal?.withdrawals ?: 0.0) + amount
             val newSourceVal = if (closeSourceAsset) 0.0 else maxOf(0.0, baseVal - amount)
-            val newInvested = if (closeSourceAsset) 0.0 else maxOf(0.0, baseInvested - minOf(amount, baseInvested))
+            val newInvested = if (closeSourceAsset || baseVal <= 0) 0.0 else baseInvested * (newSourceVal / baseVal)
 
             saveAssetValue(
                 AssetMonthlyValueEntity(
@@ -1057,7 +993,7 @@ class PortfolioRepository(private val db: AppDatabase) {
                     investedAmount = newInvested,
                     contributions = existingSourceVal?.contributions ?: 0.0,
                     withdrawals = newWithdrawals,
-                    notes = if (notes.isNotEmpty()) notes else "Redeemed ₹${Math.round(amount)}"
+                    notes = listOfNotNull(existingSourceVal?.notes, notes).joinToString(" ").trim()
                 )
             )
 
@@ -1088,7 +1024,7 @@ class PortfolioRepository(private val db: AppDatabase) {
                     investedAmount = newInvested,
                     contributions = newContributions,
                     withdrawals = existingDestVal?.withdrawals ?: 0.0,
-                    notes = if (notes.isNotEmpty()) notes else "Reinvested / Inflow ₹${Math.round(amount)}"
+                    notes = listOfNotNull(existingDestVal?.notes, notes).joinToString(" ").trim()
                 )
             )
 
@@ -1099,7 +1035,7 @@ class PortfolioRepository(private val db: AppDatabase) {
 
         val fromName = fromAssetId?.let { allAssets[it]?.name } ?: "External / Bank"
         val toName = toAssetId?.let { allAssets[it]?.name } ?: "External / Cash"
-        return "Recorded ₹${Math.round(amount)} transfer: $fromName ➔ $toName (Organic returns preserved)"
+        return@transaction "Recorded ₹${Math.round(amount)} transfer: $fromName ➔ $toName (Organic returns preserved)"
     }
 
     // Monthly Update helper: Copy previous month values to a target month
