@@ -49,14 +49,15 @@ data class ReportsUiState(
     val analyticsPack: ComprehensiveAnalyticsPack? = null
 )
 
-class ReportsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class ReportsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db, scopeOwner)
     private val fireSettingsRepository = FireSettingsRepository(application)
-    private val loanRepository = LoanRepository.getInstance(application).forOwner(scopeOwner)
-    private val insuranceRepository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
-    private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
+    private val loanRepository = LoanRepository(db.loanDao(), scopeOwner)
+    private val insuranceRepository = InsuranceRepository(db.insuranceDao(), scopeOwner)
+    private val cashbackRepository = CashbackRefundRepository(db.cashbackRefundDao(), scopeOwner)
     private val rebalanceTargetsRepository = RebalanceTargetsRepository(application)
 
     private val _uiState = MutableStateFlow(
@@ -213,7 +214,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
 
     fun setPeriodB(id: String) {
         _uiState.update { it.copy(periodBId = id) }
-        recomputeAnalyticsPack(force = true)
+        selectTimeGranularity(_uiState.value.timeGranularity)
     }
 
     fun selectPortfolioView(view: PortfolioViewEntity) {

@@ -57,7 +57,7 @@ object UnifiedFinancialEngine {
         snapshotValuation: AssetMonthlyValueEntity?,
         asOfDateStr: String? = null
     ): MoneyLentAccountingBreakdown {
-        val principal = (snapshotValuation?.investedAmount?.takeIf { it > 0.0 }
+        val principal = (snapshotValuation?.investedAmount
             ?: asset.initialInvestedAmount).coerceAtLeast(0.0)
         val recordedInterestReceived = (snapshotValuation?.withdrawals ?: 0.0).coerceAtLeast(0.0)
 
@@ -127,10 +127,11 @@ object UnifiedFinancialEngine {
         var receivablesPrincipal = 0.0
         var excludedFutureInterest = 0.0
 
-        val activeAssets = assets.filter { it.status == "ACTIVE" }
-        for (asset in activeAssets) {
+        for (record in assets) {
+            val snapVal = valByAssetId[record.id] ?: continue
+            if (record.status != "ACTIVE" && snapVal.value == 0.0) continue
+            val asset = if (record.status == "ACTIVE") record else record.copy(status = "ACTIVE")
             val cat = catById[asset.categoryId]
-            val snapVal = valByAssetId[asset.id]
             val classification = if (cat != null) classifyCategory(cat) else AssetClassification.MARKET_INVESTMENT
 
             if (classification == AssetClassification.RECEIVABLE_PRINCIPAL || asset.categoryId == "money_lent") {
@@ -174,10 +175,11 @@ object UnifiedFinancialEngine {
         // Previous period Net Worth comparison
         var prevTotalAssets = 0.0
         if (previousValues.isNotEmpty()) {
-            for (asset in activeAssets) {
+            for (asset in assets) {
                 val prevSnap = prevByAssetId[asset.id] ?: continue
+                if (asset.status != "ACTIVE" && prevSnap.value == 0.0) continue
                 if (asset.categoryId == "money_lent") {
-                    prevTotalAssets += (prevSnap.investedAmount.takeIf { it > 0.0 } ?: asset.initialInvestedAmount)
+                    prevTotalAssets += prevSnap.investedAmount
                 } else {
                     prevTotalAssets += prevSnap.value.coerceAtLeast(0.0)
                 }

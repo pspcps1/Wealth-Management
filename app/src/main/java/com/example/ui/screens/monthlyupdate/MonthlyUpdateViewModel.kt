@@ -52,9 +52,10 @@ data class MonthlyUpdateUiState(
     val saveSuccessMessage: String? = null
 )
 
-class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db, scopeOwner)
 
     private val _uiState = MutableStateFlow(MonthlyUpdateUiState())

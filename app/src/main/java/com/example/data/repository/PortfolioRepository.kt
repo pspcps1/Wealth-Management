@@ -6,6 +6,8 @@ import com.example.data.local.DatabaseInitializer
 import com.example.data.local.entity.*
 import com.example.domain.engine.UnifiedFinancialEngine
 import com.example.domain.finance.IncomeSchedule
+import com.example.domain.finance.countsForReturns
+import com.example.domain.finance.valuationHistory
 import com.example.domain.finance.Capital
 import com.example.domain.finance.capital
 import com.example.domain.finance.amountDue
@@ -526,6 +528,9 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
         }.associateBy { it.assetId }
     }
 
+    suspend fun valuations(assets: List<AssetEntity>, snapshots: List<MonthlySnapshotEntity>, extra: String? = null) =
+        valuationHistory(assets, getAllAssetValuesList(), snapshots.map { it.id } + listOfNotNull(extra))
+
     // Helper to check if a category is included in a Portfolio View
     fun isCategoryIncludedInView(category: CategoryEntity, view: PortfolioViewEntity): Boolean {
         if (view.includedCategoryIds == "*") return true
@@ -550,7 +555,8 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = getAllAssetsList()
         val allSips = getAllRecurringCashFlowsList()
-        val currentValues = getValuesBySnapshotList(snapshotId).recognized(allAssets)
+        val balances = valuations(allAssets, allSnapshots, snapshotId)
+        val currentValues = balances[snapshotId].orEmpty().recognized(allAssets)
 
         val includedCategories = allCategories.filter { isCategoryIncludedInView(it, view) }.map { it.id }.toSet()
         val includedAssets = allAssets.filter { includedCategories.contains(it.categoryId) }.map { it.id }.toSet()
@@ -562,7 +568,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
 
         val compSnapshot = findComparisonSnapshot(allSnapshots, snapshotId, timeRange)
         val compValues = if (compSnapshot != null) {
-            getValuesBySnapshotList(compSnapshot.id).recognized(allAssets)
+            balances[compSnapshot.id].orEmpty().recognized(allAssets)
         } else {
             emptyMap()
         }
@@ -581,7 +587,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
         // Must ONLY be calculated on true investment & retirement assets (Stocks, MFs, EPF, Gold, Bonds, etc.)
         // Cash/Bank Balance and salary deposits are NOT investment holdings!
         val investmentCatIds = allCategories.filter {
-            (it.groupType == "INVESTMENT" || it.groupType == "RETIREMENT") && includedCategories.contains(it.id)
+            it.countsForReturns() && includedCategories.contains(it.id)
         }.map { it.id }.toSet()
         val investmentAssetIds = allAssets.filter { it.categoryId != "money_lent" && investmentCatIds.contains(it.categoryId) }.map { it.id }.toSet()
 
@@ -590,11 +596,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
             if (it.investedAmount > 0) it.investedAmount else it.value
         }
 
-        val investmentReturn = if (totalInvestmentCost > 0) {
-            InvestmentReturnMetric(totalInvested = totalInvestmentCost, currentValue = totalInvestmentCurrent)
-        } else {
-            InvestmentReturnMetric(totalInvested = totalInvested, currentValue = totalCurrent)
-        }
+        val investmentReturn = InvestmentReturnMetric(totalInvestmentCost, totalInvestmentCurrent)
 
         // Calculate Net Monthly Savings (Salary/Inflow - Expenses for this month)
         val activeSalary = allSips.filter { flow ->
@@ -614,6 +616,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
             timeRange = timeRange,
             totalInvested = totalInvested,
             investmentReturn = investmentReturn,
+            carriedCount = currentValues.values.count { it.assetId in includedAssets && it.notes.startsWith("Auto-copied from ") },
             activeMonthlySips = totalSipInflows,
             comparisonSnapshotId = compSnapshot?.id,
             comparisonSnapshotLabel = compLabel,
@@ -634,11 +637,12 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = getAllAssetsList()
         val allSips = getAllRecurringCashFlowsList()
-        val currentValues = getValuesBySnapshotList(snapshotId).recognized(allAssets)
+        val balances = valuations(allAssets, allSnapshots, snapshotId)
+        val currentValues = balances[snapshotId].orEmpty().recognized(allAssets)
 
         val compSnapshot = findComparisonSnapshot(allSnapshots, snapshotId, timeRange)
         val compValues = if (compSnapshot != null) {
-            getValuesBySnapshotList(compSnapshot.id).recognized(allAssets)
+            balances[compSnapshot.id].orEmpty().recognized(allAssets)
         } else {
             emptyMap()
         }
@@ -703,7 +707,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
         val allSnapshots = portfolioDao.getAllSnapshotsList().sortedWith(compareBy({ it.year }, { it.month }))
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = getAllAssetsList()
-        val allValues = getAllAssetValuesList().groupBy { it.snapshotId }
+        val allValues = valuations(allAssets, allSnapshots)
         val allExpenses = getAllExpensesList().groupBy { it.snapshotId }
         val allSips = getAllRecurringCashFlowsList()
 
@@ -894,8 +898,9 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
     ): TwoPeriodComparison {
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = getAllAssetsList()
-        val valuesA = getValuesBySnapshotList(periodAId).recognized(allAssets)
-        val valuesB = getValuesBySnapshotList(periodBId).recognized(allAssets)
+        val balances = valuationHistory(allAssets, getAllAssetValuesList(), listOf(periodAId, periodBId))
+        val valuesA = balances[periodAId].orEmpty().recognized(allAssets)
+        val valuesB = balances[periodBId].orEmpty().recognized(allAssets)
 
         val includedCategories = allCategories.filter { isCategoryIncludedInView(it, view) }
         val includedCategoryIds = includedCategories.map { it.id }.toSet()

@@ -1,6 +1,7 @@
 package com.example.ui.screens.loans
 
 import android.app.Application
+import com.example.data.local.AppDatabase
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.LoanEntity
@@ -26,9 +27,11 @@ data class LoansUiState(
     val isPrepayDialogOpen: Boolean = false
 )
 
-class LoansViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class LoansViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val repository = LoanRepository.getInstance(application).forOwner(scopeOwner)
+    private val repository = LoanRepository(db.loanDao(), scopeOwner)
 
     private val _uiState = MutableStateFlow(LoansUiState())
     val uiState: StateFlow<LoansUiState> = _uiState.asStateFlow()

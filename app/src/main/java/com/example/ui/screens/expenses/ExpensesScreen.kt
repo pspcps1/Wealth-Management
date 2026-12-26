@@ -63,7 +63,8 @@ fun isEssentialCategory(categoryId: String, categoryName: String): Boolean {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpensesScreen(
-    viewModel: ExpensesViewModel
+    viewModel: ExpensesViewModel,
+    onSelectMonth: (String) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -1720,10 +1721,11 @@ fun ExpensesScreen(
         MonthPickerBottomSheet(
             snapshots = state.snapshots,
             selectedSnapshotId = state.selectedSnapshotId,
-            onSnapshotSelected = { viewModel.selectSnapshot(it) },
+            onSnapshotSelected = { viewModel.selectSnapshot(it); onSelectMonth(it) },
             onCreateSnapshot = { y, m ->
                 val snapId = String.format("%04d-%02d", y, m)
                 viewModel.selectSnapshot(snapId)
+                onSelectMonth(snapId)
             },
             onDismiss = { showMonthPicker = false }
         )

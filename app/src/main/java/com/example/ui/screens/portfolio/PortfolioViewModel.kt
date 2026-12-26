@@ -1,6 +1,7 @@
 package com.example.ui.screens.portfolio
 
 import android.app.Application
+import com.example.domain.finance.countsForReturns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
@@ -54,15 +55,17 @@ data class PortfolioUiState(
     val searchQuery: String = "",
     val portfolioXirr: Double? = null,
     val categoryXirrMap: Map<String, Double> = emptyMap(),
+    val investmentValue: Double = 0.0,
     val totalInvested: Double = 0.0,
     val totalCurrentValue: Double = 0.0,
     val totalGainLoss: Double = 0.0,
     val totalReturnPercentage: Double? = null
 )
 
-class PortfolioViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class PortfolioViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db)
 
     var ownerId: String? = scopeOwner
@@ -114,17 +117,7 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
         categories: List<CategoryEntity>,
         snapshots: List<MonthlySnapshotEntity>
     ) {
-        val currentValues = if (snapshotId.isNotEmpty()) {
-            repository.getValuesBySnapshotList(snapshotId).associateBy { it.assetId }
-        } else emptyMap()
-
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
-        val currentIndex = sortedSnapshots.indexOfFirst { it.id == snapshotId }
-        val prevSnapId = if (currentIndex > 0) sortedSnapshots[currentIndex - 1].id else null
-        val prevValues = if (prevSnapId != null) {
-            repository.getValuesBySnapshotList(prevSnapId).associateBy { it.assetId }
-        } else emptyMap()
-
         val catMap = categories.associateBy { it.id }
         val history = repository.getAllAssetValuesList()
         val allValuesByAsset = history.groupBy { it.assetId }
@@ -139,19 +132,8 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
             ReviewLedger(assets, history, categories, payments).month(java.time.YearMonth.parse(it))
                 .rows.associateBy { row -> row.asset.id }
         }.orEmpty()
-        val holdings = assets.filter { (ownerId == null || it.ownerId == ownerId) && it.status == "ACTIVE" }.mapNotNull { asset ->
-            // Ledger rule: An asset only exists in snapshotId if its start month <= snapshotId
-            val assetStartMonth = if (asset.investmentDate.length >= 7) {
-                asset.investmentDate.take(7)
-            } else {
-                allValuesByAsset[asset.id]?.minOfOrNull { it.snapshotId }
-                    ?: SimpleDateFormat("yyyy-MM", Locale.US).format(Date(asset.createdAt))
-            }
-            if (snapshotId.isNotEmpty() && assetStartMonth > snapshotId) {
-                // Asset was created in a future month; do not include in historical snapshot
-                return@mapNotNull null
-            }
-
+        val holdings = assets.filter { ownerId == null || it.ownerId == ownerId }.mapNotNull { asset ->
+            val performanceRow = performance[asset.id] ?: return@mapNotNull null
             val cat = catMap[asset.categoryId] ?: CategoryEntity(
                 id = asset.categoryId,
                 name = asset.categoryId,
@@ -160,27 +142,10 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 colorHex = "#6366F1"
             )
 
-            val curItem = currentValues[asset.id]
-            val histVals = allValuesByAsset[asset.id] ?: emptyList()
-
-            // Find the most recent value recorded for this asset on or prior to snapshotId
-            val mostRecentPriorEntry = histVals
-                .filter { it.snapshotId <= snapshotId }
-                .maxByOrNull { it.snapshotId }
-
-            val curVal = if (asset.categoryId == "money_lent") (curItem ?: mostRecentPriorEntry)?.investedAmount ?: asset.initialInvestedAmount else curItem?.value
-                ?: mostRecentPriorEntry?.value
-                ?: asset.initialInvestedAmount
-
-            val curInvested = curItem?.let { if (it.investedAmount > 0) it.investedAmount else it.value }
-                ?: mostRecentPriorEntry?.let { if (it.investedAmount > 0) it.investedAmount else it.value }
-                ?: asset.initialInvestedAmount
-
-            val prevVal = prevValues[asset.id]?.value
-                ?: histVals.filter { it.snapshotId < snapshotId }.maxByOrNull { it.snapshotId }?.value
-                ?: 0.0
-
-            val performanceRow = performance[asset.id]
+            val histVals = allValuesByAsset[asset.id].orEmpty()
+            val curVal = performanceRow.closing
+            val effectiveInvested = performanceRow.cost
+            val prevVal = performanceRow.opening ?: 0.0
 
             val xirrSummary = XirrEngine.calculateAssetXirr(
                 asset = asset,
@@ -191,7 +156,6 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 receipts = receipts[asset.id].orEmpty()
             )
 
-            val effectiveInvested = curInvested
 
             AssetWithHolding(
                 asset = asset,
@@ -218,13 +182,12 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
             }
         }
 
-        // Portfolio XIRR (active assets)
-        val activeHoldings = holdings.filter { it.asset.status == "ACTIVE" }
-        val portfolioXirr = XirrEngine.calculateAggregatedXirr(activeHoldings.filter { it.category.groupType in setOf("INVESTMENT","RETIREMENT") && it.category.id != "money_lent" }.mapNotNull { it.xirrSummary }, asOfDate)
-
-        val totalInvested = activeHoldings.sumOf { it.investedAmount }
-        val totalCurrentVal = activeHoldings.sumOf { it.currentValue }
-        val totalGainLoss = totalCurrentVal - totalInvested
+        val investments = holdings.filter { it.category.countsForReturns() }
+        val portfolioXirr = XirrEngine.calculateAggregatedXirr(investments.mapNotNull { it.xirrSummary }, asOfDate)
+        val totalCurrentVal = holdings.sumOf { it.currentValue }
+        val investmentValue = investments.sumOf { it.currentValue }
+        val totalInvested = investments.sumOf { it.investedAmount }
+        val totalGainLoss = investmentValue - totalInvested
         val totalReturnPct = if (totalInvested > 0) (totalGainLoss / totalInvested) * 100.0 else null
 
         if (snapshotId != _uiState.value.selectedSnapshotId) return
@@ -236,6 +199,7 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 categoryXirrMap = categoryXirrMap,
                 totalInvested = totalInvested,
                 totalCurrentValue = totalCurrentVal,
+                investmentValue = investmentValue,
                 totalGainLoss = totalGainLoss,
                 totalReturnPercentage = totalReturnPct
             )

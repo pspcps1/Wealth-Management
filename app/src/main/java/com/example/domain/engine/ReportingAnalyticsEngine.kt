@@ -2,6 +2,8 @@ package com.example.domain.engine
 
 import com.example.data.local.entity.*
 import com.example.domain.finance.IncomeSchedule
+import com.example.domain.finance.valuationHistory
+import com.example.domain.finance.countsForReturns
 import com.example.domain.finance.amountDue
 import com.example.domain.finance.XirrEngine
 import com.example.domain.finance.capital
@@ -51,8 +53,9 @@ object ReportingAnalyticsEngine {
         val period = targetSnap?.let { YearMonth.of(it.year, it.month) } ?: YearMonth.now()
         val baselineSnap = resolveBaselineSnapshot(sortedSnapshots, targetSnap, timeGranularity, periodAId)
 
-        val currentValues = targetSnap?.let { allValuesBySnapshot[it.id].orEmpty() }.orEmpty()
-        val previousValues = baselineSnap?.let { allValuesBySnapshot[it.id].orEmpty() }.orEmpty()
+        val balances = valuationHistory(assets, allValuesBySnapshot.values.flatten(), sortedSnapshots.map { it.id })
+        val currentValues = targetSnap?.let { balances[it.id].orEmpty() }.orEmpty()
+        val previousValues = baselineSnap?.let { balances[it.id].orEmpty() }.orEmpty()
 
         val activeLabel = targetSnap?.let { formatSnapshotLabel(it) } ?: "Current Period"
         val compLabel = baselineSnap?.let { formatSnapshotLabel(it) } ?: "Previous Period"
@@ -78,20 +81,16 @@ object ReportingAnalyticsEngine {
             insurancePolicies = insurancePolicies
         )
 
-        val investmentCategories = categories.filter {
-            it.groupType in setOf("INVESTMENT", "RETIREMENT") &&
-                UnifiedFinancialEngine.classifyCategory(it) !in setOf(
-                    AssetClassification.LIQUID_CASH, AssetClassification.RECEIVABLE_PRINCIPAL,
-                    AssetClassification.ILLIQUID_PROPERTY
-                )
-        }.map { it.id }.toSet()
-        val investments = assets.filter { it.status == "ACTIVE" && it.categoryId in investmentCategories }
+        val investmentCategories = categories.filter { it.countsForReturns() }.map { it.id }.toSet()
+        val closingIds = currentValues.map { it.assetId }.toSet()
+        val investments = assets.filter { it.id in closingIds && it.categoryId in investmentCategories }
+            .map { if (it.status == "ACTIVE") it else it.copy(status = "ACTIVE") }
         val investmentIds = investments.map { it.id }.toSet()
         val history = sortedSnapshots.filter { YearMonth.of(it.year, it.month) <= period }
         val initialCosts = investments.associate { it.id to it.initialInvestedAmount }
         val netWorthTrend = buildNetWorthTrend(
             sortedSnapshots = history,
-            allValuesBySnapshot = allValuesBySnapshot,
+            allValuesBySnapshot = balances,
             categories = categories,
             assets = assets,
             loans = loans,
@@ -103,8 +102,8 @@ object ReportingAnalyticsEngine {
         // Portfolio value and cost follow the same eligibility and cost rules as performance.
         val credits = receipts.filter { it.assetId in investmentIds }.groupBy { it.receivedDate.take(7) }
         val previous = mutableMapOf<Long, AssetMonthlyValueEntity>()
-        val historicalPoints = history.filter { !allValuesBySnapshot[it.id].isNullOrEmpty() }.map { snap ->
-            val rows = allValuesBySnapshot[snap.id].orEmpty().filter { it.assetId in investmentIds }
+        val historicalPoints = history.filter { !balances[it.id].isNullOrEmpty() }.map { snap ->
+            val rows = balances[snap.id].orEmpty().filter { it.assetId in investmentIds }
             val paid = credits[snap.id].orEmpty()
             val flows = rows.sumOf { row ->
                 val principal = paid.filter { it.assetId == row.assetId }.sumOf { it.principal }
@@ -325,6 +324,7 @@ object ReportingAnalyticsEngine {
         return ComprehensiveAnalyticsPack(
             activeSnapshotLabel = activeLabel,
             hasOpeningBalance = hasOpening,
+            carriedCount = currentValues.count { it.notes.startsWith("Auto-copied from ") },
             investmentHistory = historicalPoints,
             comparisonSnapshotLabel = compLabel,
             timeGranularity = timeGranularity,

@@ -23,9 +23,10 @@ data class CategoriesUiState(
     val expenseCategories: List<ExpenseCategoryEntity> = emptyList()
 )
 
-class CategoriesViewModel(application: Application) : AndroidViewModel(application) {
+class CategoriesViewModel @JvmOverloads constructor(application: Application,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db)
 
     private val _uiState = MutableStateFlow(CategoriesUiState())
