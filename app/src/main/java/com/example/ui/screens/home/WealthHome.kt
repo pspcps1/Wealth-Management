@@ -114,8 +114,8 @@ fun WealthHome(
                             }
                         }
                         item {
-                            Panel("Household reports") {
-                                Hint("Explore expenses, loans, goals and retirement across all profiles.")
+                            Panel("Detailed reports") {
+                                Hint("Explore expenses, loans, goals and retirement for this selection.")
                                 Action("View detailed reports", click = reports)
                                 OutlinedButton(detailed, Modifier.fillMaxWidth()) { Text("Portfolio analysis & goals") }
                             }
@@ -145,7 +145,7 @@ fun WealthHome(
 }
 
 @Composable
-private fun Profiles(people: List<Investor>, selected: String?, vm: WealthViewModel, close: () -> Unit) {
+internal fun Profiles(people: List<Investor>, selected: String?, vm: WealthViewModel, close: () -> Unit) {
     var editing by remember { mutableStateOf<Investor?>(null) }
     var name by remember { mutableStateOf("") }
     Sheet("Investment profiles", close) {
@@ -167,7 +167,7 @@ private fun Profiles(people: List<Investor>, selected: String?, vm: WealthViewMo
             vm.save(Investor(editing?.id ?: UUID.randomUUID().toString(), name.trim()))
             close()
         }
-        Hint("Profiles share this device. Move an investment and its history from Returns. Household loans and expenses remain shared.")
+        Hint("Profiles share this device. Move an investment and its history from Returns. In Household, new entries default to ${people.find { it.id == "self" }?.name ?: "Me"} unless you select a different owner.")
     }
 }
 

@@ -60,12 +60,12 @@ data class PortfolioUiState(
     val totalReturnPercentage: Double? = null
 )
 
-class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
+class PortfolioViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db)
 
-    var ownerId: String? = null
+    var ownerId: String? = scopeOwner
         private set
     val people = db.portfolioDao().investors().stateIn(viewModelScope, SharingStarted.Eagerly, listOf(Investor()))
     fun scopeTo(owner: String?, month: String) {
@@ -263,7 +263,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveAsset(asset: AssetEntity) {
         viewModelScope.launch {
             if (asset.id == 0L) {
-                repository.saveAsset(asset)
+                repository.saveAsset(asset.copy(ownerId = scopeOwner ?: asset.ownerId))
             } else {
                 repository.updateAsset(asset)
             }
@@ -287,7 +287,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun importJsonSnapshot(jsonString: String, applied: (String) -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val result = com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString)
+            val result = com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString, scopeOwner)
             android.widget.Toast.makeText(getApplication<Application>(), result.message, android.widget.Toast.LENGTH_LONG).show()
             val assets = repository.getAllAssetsList()
             val categories = repository.getAllCategoriesList()

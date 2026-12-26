@@ -167,14 +167,14 @@ class CreditCardRepository(
     }
 
     fun getSavedPasswordForBank(bankName: String): String? {
-        val key = normalizeBankKey(bankName)
+        val key = (ownerId?.takeUnless { it == "self" }?.let { "$it/" } ?: "") + normalizeBankKey(bankName)
         val saved = prefs.getString("pwd_bank_$key", null)
         return if (!saved.isNullOrBlank()) saved else null
     }
 
     fun savePasswordForBank(bankName: String, password: String) {
         if (password.isBlank()) return
-        val key = normalizeBankKey(bankName)
+        val key = (ownerId?.takeUnless { it == "self" }?.let { "$it/" } ?: "") + normalizeBankKey(bankName)
         prefs.edit().putString("pwd_bank_$key", password.trim()).apply()
     }
 

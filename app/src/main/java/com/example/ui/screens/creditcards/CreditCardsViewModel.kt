@@ -64,10 +64,10 @@ data class CreditCardsUiState(
     val messageToast: String? = null
 )
 
-class CreditCardsViewModel(application: Application) : AndroidViewModel(application) {
+class CreditCardsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
-    private val cardRepository = CreditCardRepository.getInstance(application)
-    private val cashbackRepository = CashbackRefundRepository.getInstance(application)
+    private val cardRepository = CreditCardRepository.getInstance(application).forOwner(scopeOwner)
+    private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
     private val profileRepository = UserProfileRepository(application)
 
     private val _uiState = MutableStateFlow(CreditCardsUiState())

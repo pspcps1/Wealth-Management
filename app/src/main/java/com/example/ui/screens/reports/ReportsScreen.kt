@@ -36,7 +36,8 @@ import java.text.DateFormatSymbols
 @Composable
 fun ReportsScreen(
     onNavigateBack: () -> Unit,
-    viewModel: ReportsViewModel = viewModel()
+    viewModel: ReportsViewModel = viewModel(),
+    profileName: String = "Household"
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isPrivacyMasked by FinancialPrivacyManager.isPrivacyMasked.collectAsStateWithLifecycle()
@@ -83,7 +84,7 @@ fun ReportsScreen(
                                 maxLines = 1
                             )
                             Text(
-                                text = "Household · ${uiState.periodBId}",
+                                text = "$profileName · ${uiState.periodBId}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = HighDensityTextSecondary,
                                 maxLines = 1

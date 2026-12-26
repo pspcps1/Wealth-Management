@@ -359,7 +359,7 @@ fun DashboardScreen(
                         border = BorderStroke(1.dp, HighDensityCardBorder)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Household income", Modifier.weight(1f), color = HighDensityTextPrimary,
+                                Text("Investment income", Modifier.weight(1f), color = HighDensityTextPrimary,
                                     fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 Text("Reports", color = HighDensityPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = HighDensityPrimary)

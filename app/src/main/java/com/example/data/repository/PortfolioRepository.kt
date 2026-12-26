@@ -93,7 +93,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
     suspend fun getAllAssetsList(): List<AssetEntity> = portfolioDao.getAllAssetsList().filter { ownerId == null || it.ownerId == ownerId }
 
     suspend fun saveAsset(asset: AssetEntity): Long {
-        val savedId = portfolioDao.insertAsset(asset.copy(ownerId = ownerId ?: asset.ownerId))
+        val savedId = portfolioDao.insertAsset(asset)
         val savedAsset = if (asset.id == 0L) asset.copy(id = savedId) else asset
         syncAssetRecurringFlows(savedAsset)
         return savedId
@@ -129,7 +129,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
             return
         }
 
-        val startMonth = if (asset.investmentDate.length >= 7) asset.investmentDate.take(7) else "2025-01"
+        val startMonth = if (asset.investmentDate.length >= 7) asset.investmentDate.take(7) else YearMonth.now().toString()
         val endMonth = if (asset.maturityDate.length >= 7) asset.maturityDate.take(7) else null
         val dayOfMonth = asset.investmentDate.split("-").getOrNull(2)?.toIntOrNull()?.coerceIn(1, 28) ?: 5
 
@@ -145,6 +145,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
                 }
                 val existingRd = existingFlows.firstOrNull { it.type == "RD" }
                 val rdFlow = RecurringCashFlowEntity(
+                    ownerId = asset.ownerId,
                     id = existingRd?.id ?: 0L,
                     name = "${asset.name} (RD)",
                     type = "RD",
@@ -188,6 +189,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
             }
             val existingInt = existingFlows.firstOrNull { it.type == "INTEREST_PAYOUT" }
             val intFlow = RecurringCashFlowEntity(
+                ownerId = asset.ownerId,
                 id = existingInt?.id ?: 0L,
                 name = "${asset.name} Interest Payout",
                 type = "INTEREST_PAYOUT",

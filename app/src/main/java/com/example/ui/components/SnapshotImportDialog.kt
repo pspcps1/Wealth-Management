@@ -15,6 +15,7 @@ import kotlinx.coroutines.*
 @Composable
 fun SnapshotImportDialog(
     initialJsonText: String = "",
+    destination: String? = null,
     onDismiss: () -> Unit,
     onImportConfirmed: (jsonString: String) -> Unit
 ) {
@@ -55,7 +56,9 @@ fun SnapshotImportDialog(
             } finally { loading = false }
         }
     }
-    Sheet("Portfolio snapshot", onDismiss) {
+    Sheet("Portfolio snapshot · JSON", onDismiss) {
+        Metric("Import to", destination ?: "Profiles in file")
+        Hint(if (destination == null) "Missing owners default to Me." else "Rows without an owner go to $destination. Switch to Household for files with multiple owners.")
         Hint("Choose an exported JSON file. You’ll review the month and balances before saving.")
         OutlinedButton({ picker.launch(arrayOf("application/json", "text/*", "application/octet-stream")) },
             Modifier.fillMaxWidth().testTag("dialog_snapshot_import"), enabled = !loading) {
@@ -74,7 +77,7 @@ fun SnapshotImportDialog(
             Metric("Assets in file", precise(data.totalValue), green)
             HorizontalDivider()
             data.sampleHoldings.forEach { Hint(it) }
-            Hint("Updates matching balances and recurring items. Other holdings stay unchanged. Older snapshots without profiles go to Me.")
+            Hint("Updates matching balances and recurring items. Other holdings stay unchanged.")
             Button({ onImportConfirmed(json) }, Modifier.fillMaxWidth().testTag("btn_confirm_import_json")) {
                 Text("Import ${data.snapshotLabel}")
             }

@@ -35,9 +35,9 @@ class WealthViewModel(application: Application) : AndroidViewModel(application) 
     private val dao = db.portfolioDao()
     val owner = MutableStateFlow<String?>(null)
     val month = MutableStateFlow(YearMonth.now())
-    private val debt = combine(db.loanDao().getAllLoans(), db.creditCardDao().getAllCards()) { loans, cards ->
-        loans.filter { it.isActive }.sumOf { it.currentOutstanding.coerceAtLeast(0.0) } +
-            cards.filter { it.isActive }.sumOf { it.totalDue.coerceAtLeast(0.0) }
+    private val debt = combine(db.loanDao().getAllLoans(), db.creditCardDao().getAllCards(), owner) { loans, cards, selected ->
+        loans.filter { it.isActive && (selected == null || it.ownerId == selected) }.sumOf { it.currentOutstanding.coerceAtLeast(0.0) } +
+            cards.filter { it.isActive && (selected == null || it.ownerId == selected) }.sumOf { it.totalDue.coerceAtLeast(0.0) }
     }
     val family = combine(dao.investors(), dao.slips(), dao.plans(), dao.getAllRecurringCashFlows(), debt) { people, slips, plans, rules, due ->
         Household(people.ifEmpty { listOf(Investor()) }, slips, plans, rules, due)

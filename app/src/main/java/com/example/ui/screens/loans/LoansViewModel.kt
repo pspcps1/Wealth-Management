@@ -26,9 +26,9 @@ data class LoansUiState(
     val isPrepayDialogOpen: Boolean = false
 )
 
-class LoansViewModel(application: Application) : AndroidViewModel(application) {
+class LoansViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
-    private val repository = LoanRepository.getInstance(application)
+    private val repository = LoanRepository.getInstance(application).forOwner(scopeOwner)
 
     private val _uiState = MutableStateFlow(LoansUiState())
     val uiState: StateFlow<LoansUiState> = _uiState.asStateFlow()

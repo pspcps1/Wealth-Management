@@ -168,6 +168,7 @@ object CloudBackupManager {
         recurringFlows.forEach { f ->
             val obj = JSONObject()
             obj.put("id", f.id)
+            obj.put("ownerId", f.ownerId)
             obj.put("name", f.name)
             obj.put("type", f.type)
             obj.put("categoryId", f.categoryId)
@@ -217,6 +218,7 @@ object CloudBackupManager {
         expenses.forEach { exp ->
             val obj = JSONObject()
             obj.put("id", exp.id)
+            obj.put("ownerId", exp.ownerId)
             obj.put("snapshotId", exp.snapshotId)
             obj.put("expenseCategoryId", exp.expenseCategoryId)
             obj.put("amount", exp.amount)
@@ -232,6 +234,7 @@ object CloudBackupManager {
         loans.forEach { ln ->
             val obj = JSONObject()
             obj.put("id", ln.id)
+            obj.put("ownerId", ln.ownerId)
             obj.put("name", ln.name)
             obj.put("loanType", ln.loanType)
             obj.put("lenderBank", ln.lenderBank)
@@ -255,6 +258,7 @@ object CloudBackupManager {
         insurances.forEach { ip ->
             val obj = JSONObject()
             obj.put("id", ip.id)
+            obj.put("ownerId", ip.ownerId)
             obj.put("policyName", ip.policyName)
             obj.put("insuranceType", ip.insuranceType)
             obj.put("providerName", ip.providerName)
@@ -276,6 +280,7 @@ object CloudBackupManager {
         creditCards.forEach { cc ->
             val obj = JSONObject()
             obj.put("id", cc.id)
+            obj.put("ownerId", cc.ownerId)
             obj.put("bankName", cc.bankName)
             obj.put("cardName", cc.cardName)
             obj.put("cardType", cc.cardType)
@@ -327,6 +332,7 @@ object CloudBackupManager {
         cashbackRefunds.forEach { cb ->
             val obj = JSONObject()
             obj.put("id", cb.id)
+            obj.put("ownerId", cb.ownerId)
             obj.put("type", cb.type)
             obj.put("title", cb.title)
             obj.put("amount", cb.amount)
@@ -535,6 +541,7 @@ object CloudBackupManager {
                 flowList.add(
                     RecurringCashFlowEntity(
                         id = f.optLong("id", 0L),
+                        ownerId = f.optString("ownerId", "self"),
                         name = name,
                         type = f.optString("type", "SIP"),
                         categoryId = f.optString("categoryId", "mutual_funds"),
@@ -610,6 +617,7 @@ object CloudBackupManager {
                     expList.add(
                         ExpenseEntity(
                             id = exp.optLong("id", 0L),
+                            ownerId = exp.optString("ownerId", "self"),
                             snapshotId = snapId,
                             expenseCategoryId = catId,
                             amount = exp.optDouble("amount", 0.0),
@@ -634,6 +642,7 @@ object CloudBackupManager {
                 loanList.add(
                     LoanEntity(
                         id = ln.optLong("id", 0L),
+                        ownerId = ln.optString("ownerId", "self"),
                         name = name,
                         loanType = ln.optString("loanType", "PERSONAL_LOAN"),
                         lenderBank = ln.optString("lenderBank", ""),
@@ -665,6 +674,7 @@ object CloudBackupManager {
                 insList.add(
                     InsuranceEntity(
                         id = ip.optLong("id", 0L),
+                        ownerId = ip.optString("ownerId", "self"),
                         policyName = pName,
                         insuranceType = ip.optString("insuranceType", "TERM_LIFE"),
                         providerName = ip.optString("providerName", ""),
@@ -696,6 +706,7 @@ object CloudBackupManager {
                 ccList.add(
                     CreditCardEntity(
                         id = cc.optLong("id", 0L),
+                        ownerId = cc.optString("ownerId", "self"),
                         bankName = bName,
                         cardName = cName,
                         cardType = cc.optString("cardType", "Cashback"),
@@ -765,6 +776,7 @@ object CloudBackupManager {
                 cbList.add(
                     CashbackRefundEntity(
                         id = cb.optLong("id", 0L),
+                        ownerId = cb.optString("ownerId", "self"),
                         type = cb.optString("type", "CASHBACK"),
                         title = title,
                         amount = cb.optDouble("amount", 0.0),

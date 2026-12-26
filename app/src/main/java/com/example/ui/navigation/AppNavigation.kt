@@ -134,19 +134,28 @@ fun MainAppContainer() {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    // ViewModels scoped to application
-    val dashboardViewModel: DashboardViewModel = viewModel()
-    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel()
-    val portfolioViewModel: PortfolioViewModel = viewModel()
-    val expensesViewModel: ExpensesViewModel = viewModel()
-    val reportsViewModel: ReportsViewModel = viewModel()
+    val wealth: WealthViewModel = viewModel()
+    val owner by wealth.owner.collectAsStateWithLifecycle()
+    val month by wealth.month.collectAsStateWithLifecycle()
+    val family by wealth.family.collectAsStateWithLifecycle()
+    val person = family.people.find { it.id == owner }
+    val application = context.applicationContext as android.app.Application
+    var profilePicker by remember { mutableStateOf(false) }
+    if (profilePicker) Profiles(family.people, owner, wealth) { profilePicker = false }
+
+    // Capture the owner for every write, including work that finishes after a switch.
+    val dashboardViewModel: DashboardViewModel = viewModel(key = "Dashboard:$owner") { DashboardViewModel(application, owner) }
+    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel(key = "MonthlyUpdate:$owner") { MonthlyUpdateViewModel(application, owner) }
+    val portfolioViewModel: PortfolioViewModel = viewModel(key = "Portfolio:$owner") { PortfolioViewModel(application, owner) }
+    val expensesViewModel: ExpensesViewModel = viewModel(key = "Expenses:$owner") { ExpensesViewModel(application, owner) }
+    val reportsViewModel: ReportsViewModel = viewModel(key = "Reports:$owner") { ReportsViewModel(application, owner) }
     val categoriesViewModel: CategoriesViewModel = viewModel()
     val settingsViewModel: SettingsViewModel = viewModel()
-    val recurringViewModel: RecurringCashFlowViewModel = viewModel()
-    val loansViewModel: LoansViewModel = viewModel()
-    val insuranceViewModel: InsuranceViewModel = viewModel()
-    val creditCardsViewModel: CreditCardsViewModel = viewModel()
-    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel()
+    val recurringViewModel: RecurringCashFlowViewModel = viewModel(key = "RecurringCashFlow:$owner") { RecurringCashFlowViewModel(application, owner) }
+    val loansViewModel: LoansViewModel = viewModel(key = "Loans:$owner") { LoansViewModel(application, owner) }
+    val insuranceViewModel: InsuranceViewModel = viewModel(key = "Insurance:$owner") { InsuranceViewModel(application, owner) }
+    val creditCardsViewModel: CreditCardsViewModel = viewModel(key = "CreditCards:$owner") { CreditCardsViewModel(application, owner) }
+    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel(key = "CashbackRefund:$owner") { CashbackRefundViewModel(application, owner) }
     val coroutineScope = rememberCoroutineScope()
 
     // Daily Auto-Backup: Prompt user on first run & trigger background daily backup
@@ -205,11 +214,6 @@ fun MainAppContainer() {
 
     val isMainTab = currentRoute in primaryBottomNavScreens.map { it.route }
 
-    val wealth: WealthViewModel = viewModel()
-    val owner by wealth.owner.collectAsStateWithLifecycle()
-    val month by wealth.month.collectAsStateWithLifecycle()
-    val family by wealth.family.collectAsStateWithLifecycle()
-    val person = family.people.find { it.id == owner }
     LifecycleResumeEffect(Unit) {
         wealth.resume()
         onPauseOrDispose { }
@@ -218,8 +222,9 @@ fun MainAppContainer() {
         portfolioViewModel.scopeTo(owner, month.toString())
         monthlyUpdateViewModel.scopeTo(owner, month.toString())
     }
-    LaunchedEffect(currentRoute, month) {
+    LaunchedEffect(currentRoute, month, owner) {
         when (currentRoute) {
+            Screen.RecurringFlows.route -> recurringViewModel.loadData()
             Screen.Expenses.route -> expensesViewModel.selectSnapshot(month.toString())
             Screen.Dashboard.route -> dashboardViewModel.selectSnapshot(month.toString())
             Screen.Reports.route -> reportsViewModel.setPeriodB(month.toString())
@@ -252,6 +257,22 @@ fun MainAppContainer() {
 
     Scaffold(
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+        topBar = {
+            if ((isMainTab && currentRoute != Screen.Review.route) || currentRoute == Screen.RecurringFlows.route) {
+                Surface(color = Color(0xFFE9F6F2)) {
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 44.dp)
+                        .clickable { profilePicker = true }.testTag("switch_profile")
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.People, null, tint = Color(0xFF086D62), modifier = Modifier.size(19.dp))
+                        Text(person?.name ?: "Household", Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                            color = Color(0xFF10443E), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (owner == null) "All profiles" else "Switch profile", color = Color(0xFF086D62), fontSize = 13.sp)
+                        Icon(Icons.Default.ExpandMore, "Switch profile", tint = Color(0xFF086D62))
+                    }
+                }
+            }
+        },
         bottomBar = {
             if (isMainTab) {
                 Surface(
@@ -340,12 +361,13 @@ fun MainAppContainer() {
             }
         }
     ) { innerPadding ->
+        key(owner) {
         NavHost(
             navController = navController,
             startDestination = Screen.Dashboard.route,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding).consumeWindowInsets(innerPadding)
         ) {
             composable(Screen.Review.route) {
                 WealthHome(wealth, portfolioViewModel,
@@ -520,6 +542,7 @@ fun MainAppContainer() {
             composable(Screen.Reports.route) {
                 ReportsScreen(
                     viewModel = reportsViewModel,
+                    profileName = person?.name ?: "Household",
                     onNavigateBack = {
                         if (!navController.popBackStack()) {
                             navController.navigate(Screen.More.route)
@@ -583,5 +606,6 @@ fun MainAppContainer() {
                 )
             }
         }
+    }
     }
 }

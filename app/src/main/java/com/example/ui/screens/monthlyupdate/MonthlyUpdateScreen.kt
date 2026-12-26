@@ -2160,6 +2160,7 @@ fun MonthlyUpdateScreen(
 
     if (showImportDialog) {
         SnapshotImportDialog(
+            destination = person?.name,
             onDismiss = { showImportDialog = false },
             onImportConfirmed = { json ->
                 showImportDialog = false

@@ -31,6 +31,14 @@ data class ImportPreview(
 )
 
 object SnapshotImporter {
+    private fun ownerFor(row: JSONObject, destination: String?): String {
+        val owner = row.optString("ownerId", "").takeIf { it.isNotBlank() } ?: destination ?: "self"
+        require(destination == null || owner == destination) {
+            "This snapshot contains another profile. Switch to Household before importing."
+        }
+        return owner
+    }
+
 
     private fun validate(root: JSONObject): String {
         val month = YearMonth.parse(root.getString("snapshotId"))
@@ -99,7 +107,8 @@ object SnapshotImporter {
 
     suspend fun importSnapshotJson(
         repository: PortfolioRepository,
-        jsonString: String
+        jsonString: String,
+        destination: String? = null
     ): ImportResult {
         return try {
             val root = JSONObject(jsonString.trim())
@@ -169,7 +178,7 @@ object SnapshotImporter {
                         rawCatId
                     }
 
-                    val owner = h.optString("ownerId", "self")
+                    val owner = ownerFor(h, destination)
                     require(owner in owners) { "Unknown profile. Restore a full backup to import family profiles." }
                     val candidates = existingAssets.filter {
                         it.ownerId == owner && it.categoryId == categoryId && it.name.trim().equals(name, true)
@@ -200,7 +209,7 @@ object SnapshotImporter {
                 // 3. Process Recurring Cash Flows (SIPs, Salary, Meal Coupon)
                 val sipsArray = root.optJSONArray("recurringSips") ?: JSONArray()
                 val existingFlows = repository.getAllRecurringCashFlowsList()
-                val seenFlows = mutableSetOf<Pair<String, String>>()
+                val seenFlows = mutableSetOf<Triple<String, String, String>>()
                 var importedSipsCount = 0
 
                 for (i in 0 until sipsArray.length()) {
@@ -214,10 +223,12 @@ object SnapshotImporter {
                     val endMonth = if (s.has("endMonth") && !s.isNull("endMonth")) s.optString("endMonth") else null
                     val isActive = s.optBoolean("isActive", true)
 
-                    require(seenFlows.add(type to sipName.lowercase())) { "Repeated recurring item $sipName" }
-                    val matches = existingFlows.filter { it.type == type && it.name.trim().equals(sipName, true) }
+                    val owner = ownerFor(s, destination)
+                    require(owner in owners) { "Unknown profile for recurring item" }
+                    require(seenFlows.add(Triple(owner, type, sipName.lowercase()))) { "Repeated recurring item $sipName" }
+                    val matches = existingFlows.filter { it.ownerId == owner && it.type == type && it.name.trim().equals(sipName, true) }
                     require(matches.size <= 1) { "Multiple recurring items named $sipName" }
-                    val old = matches.singleOrNull() ?: RecurringCashFlowEntity(name = sipName, type = type, startMonth = startMonth)
+                    val old = matches.singleOrNull() ?: RecurringCashFlowEntity(ownerId = owner, name = sipName, type = type, startMonth = startMonth)
                     if (old.notes.startsWith("Payroll/")) continue
                     repository.saveRecurringCashFlow(old.copy(monthlyAmount = monthlyAmount,
                         startMonth = startMonth, endMonth = endMonth, isActive = isActive))

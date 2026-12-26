@@ -30,8 +30,8 @@ fun InvestmentImportDialog(
     val people by viewModel.people.collectAsStateWithLifecycle()
     var snapshot by remember { mutableStateOf(false) }
     if (snapshot) {
-        com.example.ui.components.SnapshotImportDialog(onDismiss = { snapshot = false }) { json ->
-            viewModel.importJsonSnapshot(json) { date -> onApplied("", date) }
+        com.example.ui.components.SnapshotImportDialog(destination = people.find { it.id == viewModel.ownerId }?.name, onDismiss = { snapshot = false }) { json ->
+            viewModel.importJsonSnapshot(json) { date -> onApplied(viewModel.ownerId.orEmpty(), date) }
             onDismiss()
         }
         return

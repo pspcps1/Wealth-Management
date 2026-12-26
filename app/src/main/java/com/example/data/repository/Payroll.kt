@@ -38,7 +38,7 @@ suspend fun PortfolioRepository.configureCredits(owner: Investor, rules: List<Cr
             val created = AssetEntity(name = name, categoryId = kind.category, ownerId = owner.id, investmentDate = next.atDay(1).toString())
             created.copy(id = portfolioDao.insertAsset(created))
         } else assets.single { it.id == account && it.ownerId == owner.id && kind.accepts(it) }
-        portfolioDao.insertRecurringCashFlow(RecurringCashFlowEntity(
+        portfolioDao.insertRecurringCashFlow(RecurringCashFlowEntity(ownerId = owner.id,
             name = name, type = kind.flowType, assetId = asset.id, categoryId = asset.categoryId,
             monthlyAmount = amount.paise(), startMonth = next.toString(), dayOfMonth = 1, notes = key
         ))
