@@ -261,16 +261,12 @@ object ReportingAnalyticsEngine {
         val runwayGapMonths = effectiveRunway - targetRunwayMonths
         val runwaySurplusDeficitInr = emergencyReport.eligibleLiquidAssets - (monthlyBurnUsed * targetRunwayMonths)
 
-        val runwayTrend = netWorthTrend.map { pt ->
-            val estLiquid = (pt.totalAssets * 0.18).coerceAtLeast(emergencyReport.eligibleLiquidAssets * 0.7)
-            val rw = if (monthlyBurnUsed > 0.0) estLiquid / monthlyBurnUsed else 6.0
-            RunwayTrendPoint(
-                snapshotId = pt.snapshotId,
-                label = pt.label,
-                liquidAssets = if (pt.snapshotId == targetSnap?.id) emergencyReport.eligibleLiquidAssets else estLiquid,
-                runwayMonths = if (pt.snapshotId == targetSnap?.id) effectiveRunway else rw
-            )
-        }
+        val runwayTrend = if (monthlyBurnUsed <= 0.0) emptyList() else netWorthTrend
+            .filter { !allValuesBySnapshot[it.snapshotId].isNullOrEmpty() }
+            .map { pt ->
+                val liquid = pt.liquidCash + if (includeNearCashInRunway) pt.nearCash else 0.0
+                RunwayTrendPoint(pt.snapshotId, pt.label, liquid, liquid / monthlyBurnUsed)
+            }
 
         val liquidityDeepDive = LiquidityResilienceReport(
             emergencyReport = emergencyReport,
@@ -498,7 +494,9 @@ object ReportingAnalyticsEngine {
                 totalAssets = nw.totalAssets,
                 totalLiabilities = nw.totalLiabilities,
                 trueNetWorth = nw.trueNetWorth,
-                investedCapital = inv
+                investedCapital = inv,
+                liquidCash = nw.liquidCashAssets,
+                nearCash = nw.nearCashLiquidAssets
             )
         }
     }

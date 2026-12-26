@@ -523,7 +523,7 @@ fun LiquidityReportSectionContent(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Emergency Runway Trend (Months of Coverage)",
+                        text = "Months covered at the selected spending level",
                         style = MaterialTheme.typography.titleSmall,
                         color = Slate900,
                         fontWeight = FontWeight.Bold

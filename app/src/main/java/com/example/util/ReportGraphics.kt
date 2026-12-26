@@ -25,7 +25,8 @@ internal object ReportGraphics {
     fun writePdf(pack: ComprehensiveAnalyticsPack, output: OutputStream) {
         check(!CurrencyFormatter.isMasked)
         val charts = ReportVisuals(pack)
-        PdfDocument().use { pdf ->
+        val pdf = PdfDocument()
+        try {
             var number = 0
             fun page(content: Canvas.() -> Unit) {
                 val page = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, ++number).create())
@@ -45,7 +46,7 @@ internal object ReportGraphics {
                 page { holdings(rows, pack.activeSnapshotLabel) }
             }
             pdf.writeTo(output)
-        }
+        } finally { pdf.close() }
     }
 
     private fun Canvas.label(text: String, x: Float, y: Float, size: Float = 11f, color: Int = navy,

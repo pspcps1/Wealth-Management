@@ -47,7 +47,7 @@ internal fun BalanceOverview(
     val accent = Color(0xFFBAFFEA)
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(HeroCardGradient).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (full) "HOUSEHOLD ASSETS" else summary.view.name.uppercase(), color = light, letterSpacing = 1.sp,
+        Text(if (!full) summary.view.name.uppercase() else if (state.isHousehold) "HOUSEHOLD ASSETS" else "TOTAL ASSETS", color = light, letterSpacing = 1.sp,
             fontWeight = FontWeight.Bold, fontSize = 11.sp)
         Text(CurrencyFormatter.formatInr(summary.totalValue), color = Color.White, fontWeight = FontWeight.Bold,
             fontSize = if (LocalDensity.current.fontScale > 1.2f) 24.sp else 30.sp, lineHeight = 34.sp)
@@ -99,7 +99,7 @@ internal fun BalanceOverview(
                 color = light, fontSize = 12.sp, lineHeight = 17.sp)
         }
         val target = state.userProfile.targetNetWorth
-        if (current && target > 0) {
+        if (current && state.isHousehold && target > 0) {
             Column(Modifier.fillMaxWidth().clickable(onClick = editGoal), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 BalanceLine("Net worth goal", CurrencyFormatter.formatInr(target))
                 if (!hidden) LinearProgressIndicator(progress = { (net / target).toFloat().coerceIn(0f, 1f) },

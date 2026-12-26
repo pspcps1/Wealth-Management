@@ -71,7 +71,9 @@ data class NetWorthTrendPoint(
     val totalAssets: Double,
     val totalLiabilities: Double,
     val trueNetWorth: Double,
-    val investedCapital: Double
+    val investedCapital: Double,
+    val liquidCash: Double = 0.0,
+    val nearCash: Double = 0.0
 )
 
 data class HoldingPerformanceItem(

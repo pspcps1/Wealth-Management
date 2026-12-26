@@ -160,7 +160,7 @@ fun MoreScreen(
             item {
                 MoreNavigationCard(
                     title = "Import investments",
-                    subtitle = "Portfolio snapshots, broker spreadsheets or pasted rows",
+                    subtitle = "JSON snapshots, broker spreadsheets or pasted rows",
                     icon = Icons.Default.FileDownload,
                     iconBgColor = Color(0xFFDCFCE7),
                     iconTint = Color(0xFF15803D),

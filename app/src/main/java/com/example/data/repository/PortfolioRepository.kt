@@ -498,7 +498,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
     private suspend fun capitalByAsset(start: String?, end: String): Map<Long, Capital> {
         if (start == null || start == end) return emptyMap()
         if (start > end) return capitalByAsset(end, start).mapValues { (_, flow) -> Capital(flow.removed, flow.added) }
-        return getAllValuesList().filter { it.snapshotId <= end }.groupBy { it.assetId }.mapValues { (_, history) ->
+        return getAllAssetValuesList().filter { it.snapshotId <= end }.groupBy { it.assetId }.mapValues { (_, history) ->
             val sorted = history.sortedBy { it.snapshotId }
             var prior: AssetMonthlyValueEntity? = null
             var added = 0.0
@@ -703,7 +703,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
         val allSnapshots = portfolioDao.getAllSnapshotsList().sortedWith(compareBy({ it.year }, { it.month }))
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = getAllAssetsList()
-        val allValues = getAllValuesList().groupBy { it.snapshotId }
+        val allValues = getAllAssetValuesList().groupBy { it.snapshotId }
         val allExpenses = getAllExpensesList().groupBy { it.snapshotId }
         val allSips = getAllRecurringCashFlowsList()
 
@@ -982,7 +982,7 @@ class PortfolioRepository(private val db: AppDatabase, private val ownerId: Stri
         if (fromAssetId == toAssetId || listOfNotNull(fromAssetId, toAssetId).any { it !in allAssets })
             return@transaction "Choose two different valid accounts."
         if (fromAssetId != null) {
-            val available = currentValues[fromAssetId]?.value ?: getAllValuesList()
+            val available = currentValues[fromAssetId]?.value ?: getAllAssetValuesList()
                 .filter { it.assetId == fromAssetId && it.snapshotId < snapshotId }.maxByOrNull { it.snapshotId }?.value
                 ?: allAssets.getValue(fromAssetId).initialInvestedAmount
             if (amount > available || closeSourceAsset && kotlin.math.abs(amount - available) > .005)

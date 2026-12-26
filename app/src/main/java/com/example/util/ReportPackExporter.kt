@@ -36,11 +36,14 @@ object ReportPackExporter {
             // 1. Wealth Summary
             val nw = pack.netWorthReport
             val attr = pack.netWorthAttribution
-            sb.appendLine("1. Wealth,Total Assets,Assets,${attr.startingNetWorth},${nw.totalAssets},${nw.totalAssets - attr.startingNetWorth},${pack.activeSnapshotLabel}")
-            sb.appendLine("1. Wealth,Total Liabilities,Liabilities,0,${nw.totalLiabilities},0,Loans + Card Dues")
-            sb.appendLine("1. Wealth,True Net Worth,Net Worth,${attr.startingNetWorth},${nw.trueNetWorth},${attr.totalNetWorthChange},${attr.periodLabel}")
-            sb.appendLine("1. Wealth,Market Attribution,Attribution,0,${attr.marketMovementContribution},${attr.marketContributionSharePercent}%,Market Movement")
-            sb.appendLine("1. Wealth,Savings & SIP Attribution,Attribution,0,${attr.capitalAndSavingsContribution},${attr.savingsContributionSharePercent}%,New Contributions")
+            val opening = pack.netWorthTrend.find { pack.hasOpeningBalance && it.label == pack.comparisonSnapshotLabel }
+            sb.appendLine("1. Wealth,Total Assets,Assets,${opening?.totalAssets ?: ""},${nw.totalAssets},${opening?.let { nw.totalAssets - it.totalAssets } ?: ""},${pack.activeSnapshotLabel}")
+            sb.appendLine("1. Wealth,Total Liabilities,Liabilities,,${nw.totalLiabilities},,Current loans and card dues")
+            sb.appendLine("1. Wealth,Net Worth,Net Worth,${if (pack.hasOpeningBalance) attr.startingNetWorth else ""},${nw.trueNetWorth},${if (pack.hasOpeningBalance) attr.totalNetWorthChange else ""},${pack.activeSnapshotLabel}")
+            if (pack.hasOpeningBalance) {
+                sb.appendLine("1. Wealth,Change after deposits,Attribution,,${attr.marketMovementContribution},,${attr.periodLabel}")
+                sb.appendLine("1. Wealth,Net deposits,Attribution,,${attr.capitalAndSavingsContribution},,${attr.periodLabel}")
+            }
 
             // 2. Portfolio Holdings
             val pf = pack.portfolioReport

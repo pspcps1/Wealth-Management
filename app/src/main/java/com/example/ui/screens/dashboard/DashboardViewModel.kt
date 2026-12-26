@@ -27,6 +27,7 @@ import java.util.Locale
 
 data class DashboardUiState(
     val isLoading: Boolean = true,
+    val isHousehold: Boolean = true,
     val userProfile: UserProfile = UserProfile(),
     val fireSettings: FireSettings = FireSettings(),
     val fireForecast: FireForecastResult? = null,
@@ -65,7 +66,7 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
     private val insuranceRepository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
     private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
 
-    private val _uiState = MutableStateFlow(DashboardUiState())
+    private val _uiState = MutableStateFlow(DashboardUiState(isHousehold = scopeOwner == null))
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     init {
