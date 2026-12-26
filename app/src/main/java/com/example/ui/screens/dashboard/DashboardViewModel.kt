@@ -56,6 +56,7 @@ data class DashboardUiState(
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
+    val receipts = db.portfolioDao().observeReceipts()
     private val repository = PortfolioRepository(db)
     private val profileRepository = UserProfileRepository(application)
     private val fireSettingsRepository = FireSettingsRepository(application)

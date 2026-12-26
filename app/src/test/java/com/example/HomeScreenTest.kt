@@ -53,6 +53,8 @@ class HomeScreenTest {
             WealthTrackerTheme { MainAppContainer() }
         }
         ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Passive income after TDS").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("₹1,350", substring = true).assertExists()
         ui.runOnIdle {
             val screen = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
             view.draw(android.graphics.Canvas(screen))
