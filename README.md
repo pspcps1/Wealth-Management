@@ -36,6 +36,11 @@ For stocks try `Symbol,ISIN,Quantity,Average Price,LTP`. Select the type explici
 
 ## Understand the reports
 
+- **Dashboard** shows your selected asset balance and, for the current household, net worth after loans and credit card dues. Choose a comparison period and tap the change to see opening value, deposits and withdrawals. Monthly income and spending remain household figures.
+- **Investment performance** on Dashboard and Holdings compares investments by percentage. Tap a row to see the rupee calculation. **Since cost** works with a single snapshot. **Monthly** needs two consecutive confirmed balances. The comparison on Holdings follows the search and category filters.
+- **Reports → Summary** separates net salary saved from payslips, investment receipts after TDS, principal returned, investment contributions and expenses. **Cash Flow** compares recurring plans with recorded entries. The plan includes estimated premiums and debt payments. The app cannot confirm a payment from a schedule.
+- **Reports → Portfolio → Set my targets** enables allocation comparisons. Existing saved targets are retained.
+
 **Monthly gain** = closing value − opening value − contributions + withdrawals + gross income received. The ranking divides gain by opening value. It is a simple monthly comparison and does not weight the dates of cash flows. Cash balances, copied balances, and holdings without a positive opening value are excluded. Where explicit flows are absent, changes in invested cost approximate capital movements. A scheduled SIP alone is not proof of payment.
 
 **Bond and FD income** uses face value (or initial investment), annual rate, coupon frequency, optional first coupon date, principal repayment terms and maturity. Set estimated TDS to zero when no withholding is expected. Equal periods assume a full first coupon. Actual/365 uses the actual number of days and a fixed denominator of 365. Amortisation reduces the interest base. At maturity the remaining principal is separate from income.
