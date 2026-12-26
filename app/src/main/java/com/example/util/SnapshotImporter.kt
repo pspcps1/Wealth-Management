@@ -178,7 +178,7 @@ object SnapshotImporter {
                     require(match != null || candidates.isEmpty()) { "Multiple holdings named $name. Check their IDs." }
                     val id = if (match == null) {
                         val asset = AssetEntity(ownerId = owner, name = name, categoryId = categoryId, status = status,
-                            initialInvestedAmount = investedAmount, investmentDate = investmentDate.ifBlank { "$snapshotId-01" })
+                            initialInvestedAmount = investedAmount, investmentDate = investmentDate)
                         val newId = repository.saveAsset(asset)
                         existingAssets.add(asset.copy(id = newId))
                         newId

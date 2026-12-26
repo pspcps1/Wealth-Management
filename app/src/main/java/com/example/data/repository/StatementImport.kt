@@ -60,11 +60,11 @@ suspend fun PortfolioRepository.importStatement(
         val assetId = if (asset == null) {
             saveAsset(AssetEntity(name = row.name.trim(), ownerId = owner, categoryId = row.categoryId,
                 notes = listOf(row.amcOrIssuer, identifier).filter(String::isNotBlank).joinToString(" • "),
-                investmentDate = "$month-01", initialInvestedAmount = row.investedAmount))
+                initialInvestedAmount = row.investedAmount))
         } else {
             val notes = if (identifier.isNotBlank() && !asset.notes.contains("$label:", true))
                 listOf(asset.notes, identifier).filter(String::isNotBlank).joinToString(" • ") else asset.notes
-            val date = if (asset.investmentDate.isBlank() || asset.investmentDate.take(7) > month) "$month-01" else asset.investmentDate
+            val date = asset.investmentDate.takeIf { it.take(7) <= month }.orEmpty()
             portfolioDao.updateAsset(asset.copy(notes = notes, investmentDate = date))
             asset.id
         }

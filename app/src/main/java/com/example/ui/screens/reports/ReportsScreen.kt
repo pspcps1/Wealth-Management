@@ -76,14 +76,14 @@ fun ReportsScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Reports & Insights",
+                                text = "Reports",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = HighDensityTextPrimary,
                                 maxLines = 1
                             )
                             Text(
-                                text = "${uiState.timeGranularity.label} • 9 Core Engines",
+                                text = "Household · ${uiState.periodBId}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = HighDensityTextSecondary,
                                 maxLines = 1

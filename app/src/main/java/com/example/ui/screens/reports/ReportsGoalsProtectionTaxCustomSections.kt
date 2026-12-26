@@ -47,7 +47,7 @@ fun GoalsFireReportSectionContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "FIRE STATUS & SCENARIO PROJECTIONS",
+                            text = "RETIREMENT PROJECTION",
                             style = MaterialTheme.typography.labelSmall,
                             color = Teal400,
                             fontWeight = FontWeight.Bold
@@ -254,7 +254,7 @@ fun ProtectionReportSectionContent(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Life Cover Adequacy (vs 10x Annual Income Rule): ${String.format(Locale.US, "%.0f%%", prot.lifeCoverAdequacyPercent)} • Cash/Surrender Value in Net Worth: ₹0 (Pure risk protection excluded from Net Worth)",
+                    text = if (prot.recommendedLifeCover <= 0) "Add recurring salary to compare cover with annual pay." else "Life Cover Adequacy (vs 10x Annual Income Rule): ${String.format(Locale.US, "%.0f%%", prot.lifeCoverAdequacyPercent)} • Cash/Surrender Value in Net Worth: ₹0 (Pure risk protection excluded from Net Worth)",
                     style = MaterialTheme.typography.bodySmall,
                     color = Slate300,
                     fontSize = 11.sp

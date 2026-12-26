@@ -102,7 +102,7 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
                 }
             ) { mainPair, extraPair ->
                 Triple(mainPair.first, mainPair.second, extraPair)
-            }.collect { (core, ledger, extras) ->
+            }.combine(db.portfolioDao().observeReceipts()) { data, _ -> data }.collect { (core, ledger, extras) ->
                 val snapshots = core.a
                 val views = core.b
                 val categories = core.c
@@ -329,6 +329,7 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
                 val valuesBySnap = allValues.groupBy { it.snapshotId }
 
                 val pack = ReportingAnalyticsEngine.buildComprehensivePack(
+                    receipts = db.portfolioDao().receipts(),
                     snapshots = allSnapshots,
                     allValuesBySnapshot = valuesBySnap,
                     categories = allCategories,

@@ -137,17 +137,18 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
     ) {
         // Ledger rule: An asset only belongs to a snapshot if its investment/creation month <= snapshotId
         val activeOwner = ownerId
+        val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
         val eligibleAssets = assets.filter { activeOwner == null || it.ownerId == activeOwner }.filter { asset ->
             val startMonth = if (asset.investmentDate.length >= 7) {
                 asset.investmentDate.take(7)
             } else {
-                SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date(asset.createdAt))
+                allValuesByAsset[asset.id]?.minOfOrNull { it.snapshotId }
+                    ?: SimpleDateFormat("yyyy-MM", Locale.US).format(Date(asset.createdAt))
             }
             snapshotId.isEmpty() || startMonth <= snapshotId
         }
 
         val currentValues = repository.getValuesBySnapshotList(snapshotId).associateBy { it.assetId }
-        val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
         
         // Find previous snapshot
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))

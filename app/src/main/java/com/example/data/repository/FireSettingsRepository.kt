@@ -21,8 +21,8 @@ class FireSettingsRepository(private val context: Context) {
         val inf = prefs.getFloat("fire_inflation", 6.0f).toDouble()
         val age = prefs.getInt("fire_current_age", 28)
         val targetAge = prefs.getInt("fire_target_age", 45)
-        val expenses = prefs.getFloat("fire_monthly_expenses", 50000.0f).toDouble()
-        val investment = prefs.getFloat("fire_monthly_investment", 50000.0f).toDouble()
+        val expenses = prefs.getFloat("fire_monthly_expenses", 0f).toDouble()
+        val investment = prefs.getFloat("fire_monthly_investment", 0f).toDouble()
         val swr = prefs.getFloat("fire_swr_rate", 3.5f).toDouble()
         val stepUp = prefs.getFloat("fire_step_up_rate", 8.0f).toDouble()
 

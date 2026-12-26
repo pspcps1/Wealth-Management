@@ -105,10 +105,7 @@ data class PortfolioDeepDiveReport(
     val currencyAllocations: List<AllocationDimensionSlice> = emptyList(),
     val topContributors: List<HoldingPerformanceItem> = emptyList(),
     val topDetractors: List<HoldingPerformanceItem> = emptyList(),
-    val allHoldingsPerformance: List<HoldingPerformanceItem> = emptyList(),
-    val benchmarkName: String = "Nifty 50 TRI (12.0% p.a. Benchmark)",
-    val benchmarkAnnualReturnPercent: Double = 12.0,
-    val alphaVsBenchmarkPercent: Double? = null
+    val allHoldingsPerformance: List<HoldingPerformanceItem> = emptyList()
 )
 
 data class TargetAllocationBucket(

@@ -51,12 +51,10 @@ fun DashboardScreen(
     onNavigateToExpenses: () -> Unit,
     onNavigateToPortfolio: () -> Unit,
     onNavigateToRecurring: () -> Unit = {},
-    onNavigateToCalculators: () -> Unit = {},
     onNavigateToLoans: () -> Unit = {},
     onNavigateToInsurance: () -> Unit = {},
     onNavigateToCashbackRefund: () -> Unit = {},
     onNavigateToMoneyLent: () -> Unit = {},
-    onNavigateToCreditCards: () -> Unit = {},
     onNavigateToReports: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -122,7 +120,7 @@ fun DashboardScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${state.userProfile.name}'s Portfolio",
+                                text = "Dashboard",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = HighDensityTextPrimary,
@@ -130,7 +128,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Snapshot: $activeSnapshotLabel",
+                                text = "$activeSnapshotLabel",
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                 color = HighDensityTextSecondary,
                                 maxLines = 1,
@@ -427,7 +425,7 @@ fun DashboardScreen(
 
                                             if (netCap > 0) {
                                                 Text(
-                                                    text = "⚡ Ex-SIP/Capital (${CurrencyFormatter.formatInrCompact(netCap)}): Market Return $orgSign${CurrencyFormatter.formatInrCompact(orgGain)} ($orgPctStr)",
+                                                    text = "After deposits  $orgSign${CurrencyFormatter.formatInrCompact(orgGain)} ($orgPctStr)",
                                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                                     color = Color(0xFF99F6E4),
                                                     fontWeight = FontWeight.Medium,
@@ -436,7 +434,7 @@ fun DashboardScreen(
                                                 )
                                             } else {
                                                 Text(
-                                                    text = "📈 Market Organic Return: $orgSign${CurrencyFormatter.formatInr(orgGain)} ($orgPctStr)",
+                                                    text = "After cash flows   $orgSign${CurrencyFormatter.formatInr(orgGain)} ($orgPctStr)",
                                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                                     color = Color(0xFF99F6E4),
                                                     fontWeight = FontWeight.Medium,
@@ -489,7 +487,7 @@ fun DashboardScreen(
                             val m6 = state.multiRangeGrowths[TimeRangeOption.SIX_MONTHS]
                             val m12 = state.multiRangeGrowths[TimeRangeOption.TWELVE_MONTHS]
 
-                            Row(
+                            if (listOf(m3, m6, m12).any { it?.hasPreviousData == true }) Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 2.dp),
@@ -869,7 +867,11 @@ fun DashboardScreen(
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "FIRE") {
                     state.fireForecast?.let { forecast ->
                         item {
-                            FireForecastCard(
+                            if (forecast.settings.monthlyExpenses <= 0) {
+                                OutlinedButton({ showFireSettingsDialog = true }, Modifier.fillMaxWidth()) {
+                                    Text("Set up retirement expenses & savings")
+                                }
+                            } else FireForecastCard(
                                 forecast = forecast,
                                 onEditSettings = { showFireSettingsDialog = true }
                             )
@@ -877,16 +879,15 @@ fun DashboardScreen(
                     }
                 }
 
-                // LTCG Tax Harvesting & Goal-Based Financial Buckets Card
+                // Goal allocations based on recorded expenses
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "WEALTH" || selectedDashboardMode == "FIRE") {
                     item {
-                        DashboardGoalAndTaxHarvestSection(
+                        DashboardGoals(
                             monthlyExpenses = state.expenseSummary?.threeMonthAvg ?: 0.0,
                             assets = state.assets,
                             categories = state.categories,
                             currentValues = state.currentValues,
-                            onNavigateToMonthlyUpdate = onNavigateToMonthlyUpdate,
-                            onNavigateToReports = onNavigateToReports
+                            onNavigateToMonthlyUpdate = onNavigateToMonthlyUpdate
                         )
                     }
                 }
@@ -2189,113 +2190,13 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun DashboardQuickAccessHubBar(
-    onNavigateToMoneyLent: () -> Unit,
-    onNavigateToCreditCards: () -> Unit,
-    onNavigateToCashbackRefund: () -> Unit,
-    onNavigateToLoans: () -> Unit,
-    onNavigateToInsurance: () -> Unit,
-    onNavigateToRecurring: () -> Unit,
-    onNavigateToReports: () -> Unit,
-    onNavigateToCalculators: () -> Unit
-) {
-    data class HubAction(
-        val id: String,
-        val label: String,
-        val icon: androidx.compose.ui.graphics.vector.ImageVector,
-        val tint: Color,
-        val bg: Color,
-        val onClick: () -> Unit
-    )
-    val actions = listOf(
-        HubAction("money_lent", "Money Lent", Icons.Default.Handshake, Color(0xFFD97706), Color(0xFFFFFBEB), onNavigateToMoneyLent),
-        HubAction("credit_cards", "Credit Cards", Icons.Default.CreditCard, Color(0xFF1D4ED8), Color(0xFFEFF6FF), onNavigateToCreditCards),
-        HubAction("cashback", "Cashback", Icons.Default.Savings, Color(0xFF0F766E), Color(0xFFCCFBF1), onNavigateToCashbackRefund),
-        HubAction("loans", "Loans & EMI", Icons.Default.AccountBalance, Color(0xFFDC2626), Color(0xFFFEF2F2), onNavigateToLoans),
-        HubAction("insurance", "Insurance", Icons.Default.Shield, Color(0xFF0D9488), Color(0xFFF0FDFA), onNavigateToInsurance),
-        HubAction("recurring", "SIPs & Flows", Icons.Default.Repeat, Color(0xFF0369A1), Color(0xFFE0F2FE), onNavigateToRecurring),
-        HubAction("reports", "Reports Hub", Icons.Default.Assessment, Color(0xFF0F766E), Color(0xFFCCFBF1), onNavigateToReports),
-        HubAction("calculators", "Calculators", Icons.Default.Calculate, Color(0xFF334155), Color(0xFFF1F5F9), onNavigateToCalculators)
-    )
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, HighDensityCardBorder),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            for (row in 0..1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (col in 0..3) {
-                        val act = actions[row * 4 + col]
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { act.onClick() }
-                                .testTag("hub_quick_action_${act.id}")
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = act.bg,
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = act.icon,
-                                            contentDescription = act.label,
-                                            tint = act.tint,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = act.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = HighDensityTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardGoalAndTaxHarvestSection(
+private fun DashboardGoals(
     monthlyExpenses: Double,
     assets: List<AssetEntity>,
     categories: List<CategoryEntity>,
     currentValues: List<AssetMonthlyValueEntity>,
-    onNavigateToMonthlyUpdate: () -> Unit,
-    onNavigateToReports: () -> Unit
+    onNavigateToMonthlyUpdate: () -> Unit
 ) {
-    val valuesMap = remember(currentValues) { currentValues.associateBy { it.assetId } }
     val goalBuckets = remember(assets, categories, currentValues, monthlyExpenses) {
         GoalTagHelper.calculateGoalBuckets(
             assets = assets,
@@ -2304,123 +2205,7 @@ private fun DashboardGoalAndTaxHarvestSection(
             monthlyExpenseBaseline = monthlyExpenses
         )
     }
-    val perfReport = remember(assets, categories, currentValues) {
-        UnifiedFinancialEngine.calculatePerformanceReport(
-            categories = categories,
-            assets = assets,
-            currentValues = currentValues,
-            historicalPoints = emptyList(),
-            portfolioXirrPercent = null
-        )
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // 1. LTCG Tax-Free Harvesting Banner (₹1.25L Annual Exemption Tracker)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFDCFCE7)),
-            shadowElevation = 1.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { onNavigateToReports() }
-                .testTag("card_dashboard_ltcg_harvesting")
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFECFDF5),
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Verified,
-                                    contentDescription = null,
-                                    tint = Color(0xFF059669),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = "LTCG TAX HARVESTING & GAIN REALIZATION",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF059669)
-                            )
-                            Text(
-                                text = "₹1.25L/yr tax-free equity LTCG window & STCG vs LTCG split",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                color = HighDensityTextSecondary
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = Color(0xFF059669),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFF0FDF4), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Tax-Free Harvestable", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = HighDensityTextSecondary)
-                        Text(
-                            text = CurrencyFormatter.formatInrCompact(perfReport.harvestableTaxFreeLtcgNow),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF047857)
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Eligible LTCG (>1Y)", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = HighDensityTextSecondary)
-                        Text(
-                            text = CurrencyFormatter.formatInrCompact(perfReport.eligibleEquityLtcgGain),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = HighDensityTextPrimary
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Realized Gain", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = HighDensityTextSecondary)
-                        Text(
-                            text = CurrencyFormatter.formatInrCompact(perfReport.realizedGain),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2563EB)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. Goal-Based Financial Buckets Summary
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (goalBuckets.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),

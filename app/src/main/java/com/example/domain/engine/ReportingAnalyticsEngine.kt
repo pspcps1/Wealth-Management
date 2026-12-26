@@ -3,6 +3,8 @@ package com.example.domain.engine
 import com.example.data.local.entity.*
 import com.example.domain.finance.IncomeSchedule
 import com.example.domain.finance.amountDue
+import com.example.domain.finance.XirrEngine
+import com.example.domain.finance.capital
 import java.time.YearMonth
 import com.example.domain.model.*
 import com.example.ui.components.CurrencyFormatter
@@ -40,7 +42,8 @@ object ReportingAnalyticsEngine {
         includeDebtInRunwayBurn: Boolean,
         customSelectedCategoryIds: Set<String>,
         customSelectedAssetIds: Set<Long>,
-        targetAllocations: List<TargetAllocationBucket> = defaultTargetAllocations()
+        targetAllocations: List<TargetAllocationBucket> = defaultTargetAllocations(),
+        receipts: List<IncomeReceipt> = emptyList()
     ): ComprehensiveAnalyticsPack {
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
         val targetSnap = sortedSnapshots.find { it.id == periodBId } ?: sortedSnapshots.lastOrNull()
@@ -86,42 +89,46 @@ object ReportingAnalyticsEngine {
         )
 
         // 2. PORTFOLIO & PERFORMANCE ENGINE
-        val historicalPoints = sortedSnapshots.map { snap ->
-            val snapVals = allValuesBySnapshot[snap.id].orEmpty()
-            val totalVal = snapVals.sumOf { it.value.coerceAtLeast(0.0) }
-            val totalInv = snapVals.sumOf { it.investedAmount.coerceAtLeast(0.0) }
-            val sips = recurringFlows
-                .filter { f ->
-                    f.isActive &&
-                        f.startMonth <= snap.id &&
-                        (f.endMonth == null || f.endMonth >= snap.id) &&
-                        (f.type == "SIP" || f.type == "RD" || f.type == "RECURRING_INVESTMENT" || f.type == "PPF_EPF_CONTRIBUTION")
-                }
-                .sumOf { it.monthlyAmount }
-            HistoricalDataPoint(
-                snapshotId = snap.id,
-                label = formatSnapshotLabel(snap),
-                year = snap.year,
-                month = snap.month,
-                portfolioValue = totalVal,
-                investedValue = totalInv,
-                sipInflows = sips
-            )
+        val investmentCategories = categories.filter { it.groupType in setOf("INVESTMENT", "RETIREMENT") }
+            .map { it.id }.toSet()
+        val investments = assets.filter { it.status == "ACTIVE" && it.categoryId in investmentCategories && it.categoryId != "money_lent" }
+        val investmentIds = investments.map { it.id }.toSet()
+        val history = sortedSnapshots.filter { it.id <= period.toString() }
+        val credits = receipts.filter { it.assetId in investmentIds }.groupBy { it.receivedDate.take(7) }
+        val previous = mutableMapOf<Long, AssetMonthlyValueEntity>()
+        val historicalPoints = history.map { snap ->
+            val rows = allValuesBySnapshot[snap.id].orEmpty().filter { it.assetId in investmentIds }
+            val paid = credits[snap.id].orEmpty()
+            val flows = rows.sumOf { row ->
+                val principal = paid.filter { it.assetId == row.assetId }.sumOf { it.principal }
+                row.capital(previous.put(row.assetId, row), principal).net
+            }
+            HistoricalDataPoint(snap.id, snap.year, snap.month, formatSnapshotLabel(snap),
+                portfolioValue = rows.sumOf { it.value }, investedValue = rows.sumOf { it.investedAmount },
+                netFlow = flows - paid.sumOf { it.gross })
         }
+        val byAsset = history.flatMap { allValuesBySnapshot[it.id].orEmpty() }.groupBy { it.assetId }
+        val closing = currentValues.associateBy { it.assetId }
+        val datedFlows = investments.mapNotNull { asset ->
+            val row = closing[asset.id] ?: return@mapNotNull null
+            XirrEngine.calculateAssetXirr(asset, byAsset[asset.id].orEmpty(), history, row.value,
+                period.toString(), receipts)
+        }
+        val asOfDate = minOf(period.atEndOfMonth(), java.time.LocalDate.now()).toString()
 
         val basePerf = UnifiedFinancialEngine.calculatePerformanceReport(
             categories = categories,
-            assets = assets,
+            assets = investments,
             currentValues = currentValues,
             historicalPoints = historicalPoints,
-            portfolioXirrPercent = null,
+            portfolioXirrPercent = XirrEngine.calculateAggregatedXirr(datedFlows, asOfDate),
             inflationRatePercent = fireSettings.inflationRate
         )
 
         val portfolioDeepDive = buildPortfolioDeepDive(
             basePerf = basePerf,
             categories = categories,
-            assets = assets,
+            assets = investments,
             currentValues = currentValues,
             recurringFlows = recurringFlows,
             period = period
@@ -132,7 +139,7 @@ object ReportingAnalyticsEngine {
                 f.isActive &&
                     (f.type == "SIP" || f.type == "RD" || f.type == "RECURRING_INVESTMENT" || f.type == "PPF_EPF_CONTRIBUTION")
             }
-            .sumOf { it.monthlyAmount }
+            .sumOf { it.amountDue(period.toString()) }
 
         val rebalancingReport = buildRebalancingReport(
             categories = categories,
@@ -280,7 +287,7 @@ object ReportingAnalyticsEngine {
         )
 
         // 7. PROTECTION ENGINE
-        val estAnnualIncome = if (monthlyIncome > 0.0) (monthlyIncome * 12.0) else (fireSettings.monthlyExpenses * 18.0)
+        val estAnnualIncome = recurringSummary.totalActiveSalary * 12.0
         val protectionReport = buildProtectionReport(
             insurancePolicies = insurancePolicies,
             annualIncome = estAnnualIncome
@@ -600,9 +607,6 @@ object ReportingAnalyticsEngine {
         val topContributors = sortedByGain.filter { it.unrealizedGain > 0.0 }.take(5)
         val topDetractors = holdings.sortedBy { it.unrealizedGain }.filter { it.unrealizedGain < 0.0 }.take(5)
 
-        val benchmarkRate = 12.0
-        val alpha = basePerf.xirrPercent?.let { it - benchmarkRate }
-
         return PortfolioDeepDiveReport(
             performance = basePerf,
             dividendAndInterestIncomeAnnual = annualInterest,
@@ -612,10 +616,7 @@ object ReportingAnalyticsEngine {
             currencyAllocations = currencySlices,
             topContributors = topContributors,
             topDetractors = topDetractors,
-            allHoldingsPerformance = sortedByGain,
-            benchmarkName = "Nifty 50 TRI (12.0% p.a.)",
-            benchmarkAnnualReturnPercent = benchmarkRate,
-            alphaVsBenchmarkPercent = alpha
+            allHoldingsPerformance = sortedByGain
         )
     }
 
@@ -764,47 +765,19 @@ object ReportingAnalyticsEngine {
             )
         }
 
+        if (fireSettings.monthlyExpenses <= 0) return GoalsAndFirePlanningReport(goals = goalItems)
         val baseFire = FireCalculator.calculateForecast(fireSettings, trueNetWorth)
         val fireGap = (baseFire.targetFireCorpus - trueNetWorth).coerceAtLeast(0.0)
 
-        val conservativeFire = FireCalculator.calculateForecast(
-            fireSettings.copy(expectedReturnRate = 9.0, inflationRate = 6.5),
-            trueNetWorth
-        )
-        val optimisticFire = FireCalculator.calculateForecast(
-            fireSettings.copy(expectedReturnRate = 14.5, inflationRate = 5.5),
-            trueNetWorth
-        )
-
-        val scenarios = listOf(
-            FireScenarioProjection(
-                scenarioName = "Conservative Bear (9% Ret / 6.5% Inf)",
-                nominalReturnPercent = 9.0,
-                realReturnPercent = conservativeFire.realAnnualReturnRate,
-                yearsToFire = conservativeFire.yearsToFire,
-                projectedFireYear = conservativeFire.projectedFireYear,
-                projectedCorpus10Yrs = conservativeFire.projectedCorpus10Yrs,
-                successProbabilityLabel = "90% High-Confidence"
-            ),
-            FireScenarioProjection(
-                scenarioName = "Base Plan (${fireSettings.expectedReturnRate}% Ret / ${fireSettings.inflationRate}% Inf)",
-                nominalReturnPercent = fireSettings.expectedReturnRate,
-                realReturnPercent = baseFire.realAnnualReturnRate,
-                yearsToFire = baseFire.yearsToFire,
-                projectedFireYear = baseFire.projectedFireYear,
-                projectedCorpus10Yrs = baseFire.projectedCorpus10Yrs,
-                successProbabilityLabel = "75% Balanced"
-            ),
-            FireScenarioProjection(
-                scenarioName = "Optimistic Bull (14.5% Ret / 5.5% Inf)",
-                nominalReturnPercent = 14.5,
-                realReturnPercent = optimisticFire.realAnnualReturnRate,
-                yearsToFire = optimisticFire.yearsToFire,
-                projectedFireYear = optimisticFire.projectedFireYear,
-                projectedCorpus10Yrs = optimisticFire.projectedCorpus10Yrs,
-                successProbabilityLabel = "55% Growth-Driven"
-            )
-        )
+        val scenarios = listOf(FireScenarioProjection(
+            scenarioName = "Your plan",
+            nominalReturnPercent = fireSettings.expectedReturnRate,
+            realReturnPercent = baseFire.realAnnualReturnRate,
+            yearsToFire = baseFire.yearsToFire,
+            projectedFireYear = baseFire.projectedFireYear,
+            projectedCorpus10Yrs = baseFire.projectedCorpus10Yrs,
+            successProbabilityLabel = "${fireSettings.expectedReturnRate}% return · ${fireSettings.inflationRate}% inflation"
+        ))
 
         return GoalsAndFirePlanningReport(
             goals = goalItems,
@@ -849,7 +822,7 @@ object ReportingAnalyticsEngine {
             )
         }.sortedBy { it.daysToRenewal ?: 9999L }
 
-        val recommendedLife = (annualIncome * 10.0).coerceAtLeast(10000000.0) // Min 1 Cr or 10x income
+        val recommendedLife = annualIncome * 10.0
         val adequacyPct = if (recommendedLife > 0.0) ((lifeCover / recommendedLife) * 100.0).coerceIn(0.0, 200.0) else 0.0
 
         return ProtectionReport(

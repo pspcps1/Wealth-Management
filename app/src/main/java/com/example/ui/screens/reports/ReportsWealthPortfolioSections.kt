@@ -474,17 +474,17 @@ fun PortfolioReportSectionContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     MetricMiniColumn(
-                        label = "XIRR (Money-Wtd)",
+                        label = "XIRR",
                         value = perf.xirrPercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "N/A",
                         color = Emerald400
                     )
                     MetricMiniColumn(
-                        label = "TWRR (Time-Wtd)",
+                        label = "TWRR",
                         value = perf.twrrPercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "N/A",
                         color = Teal400
                     )
                     MetricMiniColumn(
-                        label = "Real (Post-Inflation)",
+                        label = "Real XIRR",
                         value = perf.realXirrPercent?.let { String.format(Locale.US, "%.2f%%", it) } ?: "N/A",
                         color = Color(0xFFFBBF24)
                     )
@@ -525,17 +525,17 @@ fun PortfolioReportSectionContent(
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SummaryStatBox(
-                        title = "Dividend & Interest",
+                        title = "Scheduled income",
                         value = FinancialPrivacyManager.formatInrCompact(pfReport.dividendAndInterestIncomeAnnual, isPrivacyMasked) + "/yr",
-                        subtitle = "${FinancialPrivacyManager.formatInrCompact(pfReport.dividendAndInterestIncomeMonthly, isPrivacyMasked)}/mo yield",
+                        subtitle = "${FinancialPrivacyManager.formatInrCompact(pfReport.dividendAndInterestIncomeMonthly, isPrivacyMasked)} this month",
                         valueColor = Color(0xFF0284C7),
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStatBox(
-                        title = "vs Nifty 50 TRI (12%)",
-                        value = pfReport.alphaVsBenchmarkPercent?.let { String.format(Locale.US, "%+.2f%% Alpha", it) } ?: "12.0% Ref",
-                        subtitle = pfReport.benchmarkName,
-                        valueColor = if ((pfReport.alphaVsBenchmarkPercent ?: 0.0) >= 0) Color(0xFF16A34A) else Color(0xFFD97706),
+                        title = "Holdings in profit",
+                        value = "${pfReport.allHoldingsPerformance.count { it.unrealizedGain > 0 }} of ${pfReport.allHoldingsPerformance.size}",
+                        subtitle = "${pfReport.allHoldingsPerformance.count { it.unrealizedGain < 0 }} below cost",
+                        valueColor = Slate900,
                         modifier = Modifier.weight(1f)
                     )
                 }

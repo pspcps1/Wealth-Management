@@ -387,11 +387,6 @@ fun MainAppContainer() {
                             launchSingleTop = true
                         }
                     },
-                    onNavigateToCalculators = {
-                        navController.navigate(Screen.Calculators.route) {
-                            launchSingleTop = true
-                        }
-                    },
                     onNavigateToLoans = {
                         navController.navigate(Screen.Loans.route) {
                             launchSingleTop = true
@@ -409,11 +404,6 @@ fun MainAppContainer() {
                     },
                     onNavigateToMoneyLent = {
                         navController.navigate(Screen.MoneyLent.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCreditCards = {
-                        navController.navigate(Screen.CreditCards.route) {
                             launchSingleTop = true
                         }
                     },
@@ -466,61 +456,15 @@ fun MainAppContainer() {
             composable(Screen.More.route) {
                 MoreScreen(
                     settingsViewModel = settingsViewModel,
-                    onNavigateToCalculators = {
-                        navController.navigate(Screen.Calculators.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToRecurring = {
-                        navController.navigate(Screen.RecurringFlows.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToLoans = {
-                        navController.navigate(Screen.Loans.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToInsurance = {
-                        navController.navigate(Screen.Insurance.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToReports = {
-                        navController.navigate(Screen.Reports.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCategories = {
-                        navController.navigate(Screen.Categories.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToSettings = {
-                        navController.navigate(Screen.Settings.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCreditCards = {
-                        navController.navigate(Screen.CreditCards.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCashbackRefund = {
-                        navController.navigate(Screen.CashbackRefund.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToMoneyLent = {
-                        navController.navigate(Screen.MoneyLent.route) {
-                            launchSingleTop = true
-                        }
-                    },
                     portfolioViewModel = portfolioViewModel,
-                    onNavigateToPortfolio = {
-                        navController.navigate(Screen.Portfolio.route) {
-                            launchSingleTop = true
-                        }
+                    onNavigateToCalculators = { navController.navigate(Screen.Calculators.route) },
+                    onNavigateToRecurring = { navController.navigate(Screen.RecurringFlows.route) },
+                    onNavigateToCategories = { navController.navigate(Screen.Categories.route) },
+                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                    onImported = { id, date ->
+                        wealth.owner.value = id.ifBlank { null }
+                        wealth.month.value = java.time.YearMonth.parse(date)
+                        navController.navigate(Screen.Portfolio.route)
                     }
                 )
             }

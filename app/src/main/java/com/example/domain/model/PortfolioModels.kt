@@ -96,7 +96,8 @@ data class HistoricalDataPoint(
     val portfolioValue: Double,
     val investedValue: Double = 0.0,
     val expenseValue: Double = 0.0,
-    val sipInflows: Double = 0.0
+    val sipInflows: Double = 0.0,
+    val netFlow: Double? = null
 )
 
 data class PortfolioSummary(

@@ -135,7 +135,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             val assetStartMonth = if (asset.investmentDate.length >= 7) {
                 asset.investmentDate.take(7)
             } else {
-                SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date(asset.createdAt))
+                allValuesByAsset[asset.id]?.minOfOrNull { it.snapshotId }
+                    ?: SimpleDateFormat("yyyy-MM", Locale.US).format(Date(asset.createdAt))
             }
             if (snapshotId.isNotEmpty() && assetStartMonth > snapshotId) {
                 // Asset was created in a future month; do not include in historical snapshot

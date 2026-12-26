@@ -143,6 +143,15 @@ class WealthReviewTest {
         planStatement(listOf(holding, holding.copy(currentValue = 11.0)), emptyList(), "self")
     }
 
+    @Test fun missingPurchaseDateDoesNotInventAnnualReturns() {
+        val x = XirrEngine.calculateAssetXirr(bond.copy(investmentDate = ""),
+            listOf(AssetMonthlyValueEntity(1, "2024-12", 1200.0, 1000.0)),
+            listOf(MonthlySnapshotEntity("2024-12", 2024, 12)), 1200.0, "2024-12")
+        assertNull(x.xirrPercentage)
+        assertNull(XirrEngine.calculateAggregatedXirr(listOf(x), "2024-12-31"))
+        assertEquals(200.0, x.absoluteGain, .01)
+    }
+
     @Test fun xirrIncludesDistributionsAndSimultaneousWithdrawals() {
         val asset = bond.copy(investmentDate = "2024-01-01", initialInvestedAmount = 1000.0)
         val value = AssetMonthlyValueEntity(1, "2024-12", 1050.0, 1000.0, contributions = 100.0, withdrawals = 100.0)

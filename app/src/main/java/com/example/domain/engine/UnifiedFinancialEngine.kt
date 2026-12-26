@@ -232,14 +232,14 @@ object UnifiedFinancialEngine {
             if (prev.portfolioValue <= 0.0) continue
 
             // External net capital flow during period: change in invested cost basis or explicit SIP inflows
-            val investedDelta = if (curr.investedValue > 0.0 && prev.investedValue > 0.0) {
+            val investedDelta = curr.netFlow ?: if (curr.investedValue > 0.0 && prev.investedValue > 0.0) {
                 (curr.investedValue - prev.investedValue)
             } else {
                 curr.sipInflows
             }
 
             val periodGain = (curr.portfolioValue - prev.portfolioValue) - investedDelta
-            val subPeriodReturn = (periodGain / prev.portfolioValue).coerceIn(-0.95, 5.0)
+            val subPeriodReturn = (periodGain / prev.portfolioValue).coerceAtLeast(-1.0)
             compoundFactor *= (1.0 + subPeriodReturn)
             validPeriods++
         }
@@ -292,14 +292,14 @@ object UnifiedFinancialEngine {
             val curr = sorted[i]
             if (prev.portfolioValue <= 0.0) continue
 
-            val investedDelta = if (curr.investedValue > 0.0 && prev.investedValue > 0.0) {
+            val investedDelta = curr.netFlow ?: if (curr.investedValue > 0.0 && prev.investedValue > 0.0) {
                 curr.investedValue - prev.investedValue
             } else {
                 curr.sipInflows
             }
 
             val periodGain = (curr.portfolioValue - prev.portfolioValue) - investedDelta
-            val r = (periodGain / prev.portfolioValue).coerceIn(-0.95, 5.0)
+            val r = (periodGain / prev.portfolioValue).coerceAtLeast(-1.0)
             subPeriodReturns.add(r)
 
             wealthIndex *= (1.0 + r)
@@ -408,15 +408,7 @@ object UnifiedFinancialEngine {
         val unrealizedGain = currentPortfolioValue - investedCapital
         val twrr = calculateTwrr(historicalPoints)
 
-        // Fallback XIRR if not provided by XirrEngine
-        val effectiveXirr = portfolioXirrPercent ?: run {
-            if (investedCapital > 0.0 && currentPortfolioValue > 0.0) {
-                val months = historicalPoints.size.coerceAtLeast(12)
-                val years = (months / 12.0).coerceAtLeast(1.0)
-                ((currentPortfolioValue / investedCapital).pow(1.0 / years) - 1.0) * 100.0
-            } else null
-        }
-
+        val effectiveXirr = portfolioXirrPercent
         val realXirr = effectiveXirr?.let { calculateRealReturnPercent(it, inflationRatePercent) }
         val realTwrr = twrr?.let { calculateRealReturnPercent(it, inflationRatePercent) }
 
