@@ -356,8 +356,10 @@ object UnifiedFinancialEngine {
         var investedCapital = 0.0
         var currentPortfolioValue = 0.0
         var realizedGain = 0.0
-        var estimatedTax = 0.0
-        var eligibleEquityLtcg = 0.0
+        val longTermByOwner = mutableMapOf<String, Double>()
+        val asOf = currentValues.maxOfOrNull { it.snapshotId }?.let {
+            runCatching { java.time.YearMonth.parse(it).atEndOfMonth() }.getOrNull()
+        }?.coerceAtMost(java.time.LocalDate.now()) ?: java.time.LocalDate.now()
         var eligibleEquityStcg = 0.0
 
         val activeAssets = assets.filter { it.status == "ACTIVE" }
@@ -386,23 +388,20 @@ object UnifiedFinancialEngine {
                 realizedGain += snap.withdrawals * gainRatio
             }
 
-            val assetGain = (curVal - costBasis).coerceAtLeast(0.0)
-            if (assetGain > 0.0) {
-                val catIdLower = (cat?.id ?: asset.categoryId).lowercase(Locale.US)
-                if (catIdLower in setOf("mutual_funds", "indian_stocks", "us_stocks", "elss", "reits")) {
-                    val elapsedMonths = calculateElapsedMonths(asset.investmentDate, null)
-                    if (elapsedMonths >= 12.0) {
-                        eligibleEquityLtcg += assetGain
-                    } else {
-                        eligibleEquityStcg += assetGain
-                    }
-                }
-                estimatedTax += estimateAssetTax(asset, cat, assetGain)
-            }
+            // A generic fund, overseas holding or missing purchase date does not establish 112A eligibility.
+            if (asset.categoryId !in setOf("indian_stocks", "elss")) continue
+            val purchase = runCatching { java.time.LocalDate.parse(asset.investmentDate) }.getOrNull() ?: continue
+            if (purchase > asOf) continue
+            val gain = (curVal - costBasis).coerceAtLeast(0.0)
+            if (asOf > purchase.plusYears(1)) {
+                longTermByOwner[asset.ownerId] = longTermByOwner.getOrDefault(asset.ownerId, 0.0) + gain
+            } else eligibleEquityStcg += gain
         }
 
         val ltcgExemptionLimit = 125000.0
-        val harvestableNow = minOf(eligibleEquityLtcg, (ltcgExemptionLimit - realizedGain).coerceAtLeast(0.0))
+        val eligibleEquityLtcg = longTermByOwner.values.sum()
+        val harvestableNow = longTermByOwner.values.sumOf { minOf(it, ltcgExemptionLimit) }
+        val estimatedTax = (eligibleEquityLtcg - harvestableNow) * .125 + eligibleEquityStcg * .20
         val taxSavedByHarvesting = harvestableNow * 0.125
 
         val unrealizedGain = currentPortfolioValue - investedCapital
@@ -413,11 +412,6 @@ object UnifiedFinancialEngine {
         val realTwrr = twrr?.let { calculateRealReturnPercent(it, inflationRatePercent) }
 
         val postTaxValue = (currentPortfolioValue - estimatedTax).coerceAtLeast(0.0)
-        val postTaxXirr = if (effectiveXirr != null && unrealizedGain > 0.0 && currentPortfolioValue > 0.0) {
-            val taxDragFactor = (1.0 - (estimatedTax / unrealizedGain)).coerceIn(0.6, 1.0)
-            effectiveXirr * taxDragFactor
-        } else effectiveXirr
-
         val riskMetrics = calculatePortfolioRiskMetrics(
             historicalPoints = historicalPoints,
             annualizedReturnPercent = twrr ?: effectiveXirr
@@ -435,8 +429,8 @@ object UnifiedFinancialEngine {
             inflationRateUsed = inflationRatePercent,
             estimatedTaxLiability = estimatedTax,
             estimatedPostTaxValue = postTaxValue,
-            estimatedPostTaxXirrPercent = postTaxXirr,
-            taxRuleVersionUsed = "FY 2025-26 / 2026-27 India Tax Rules (Estimated)",
+            estimatedPostTaxXirrPercent = null,
+            taxRuleVersionUsed = "Illustration for dated Indian stocks and ELSS only",
             eligibleEquityLtcgGain = eligibleEquityLtcg,
             eligibleEquityStcgGain = eligibleEquityStcg,
             annualLtcgExemptionLimit = ltcgExemptionLimit,
@@ -746,34 +740,6 @@ object UnifiedFinancialEngine {
         SchemeRate("NSC", "National Savings Certificate", "2026-01-01", null, 7.7, "ANNUALLY", "DEA / Ministry of Finance"),
         SchemeRate("PO_MIS", "Post Office Monthly Income Scheme", "2026-01-01", null, 7.4, "MONTHLY", "DEA / Ministry of Finance")
     )
-
-    private fun estimateAssetTax(asset: AssetEntity, category: CategoryEntity?, gain: Double): Double {
-        if (gain <= 0.0) return 0.0
-        val catId = (category?.id ?: asset.categoryId).lowercase(Locale.US)
-        // Tax-exempt categories (EPF, PPF, SSY, SGB held to maturity)
-        if (catId in setOf("epf", "ppf", "ssy", "sovereign_gold_bonds")) return 0.0
-
-        val elapsedMonths = calculateElapsedMonths(asset.investmentDate, null)
-        return when {
-            catId in setOf("mutual_funds", "indian_stocks", "us_stocks", "elss", "reits") -> {
-                val rule = defaultTaxRules.first { it.assetType == "EQUITY" }
-                if (elapsedMonths >= rule.holdingPeriodMonths) {
-                    val taxable = (gain - rule.annualExemptionInr).coerceAtLeast(0.0)
-                    taxable * (rule.ltcgRatePercent / 100.0)
-                } else {
-                    gain * (rule.stcgRatePercent / 100.0)
-                }
-            }
-            catId == "crypto" -> gain * 0.30
-            catId in setOf("digital_gold", "physical_gold", "silver", "real_estate") -> {
-                if (elapsedMonths >= 24.0) gain * 0.125 else gain * 0.20
-            }
-            catId in setOf("fd", "fixed_deposits", "rd", "recurring_deposits", "bonds", "liquid_funds") -> {
-                gain * 0.20 // Estimated average slab tax on interest
-            }
-            else -> gain * 0.125
-        }
-    }
 
     // =========================================================================
     // 9. DASHBOARD COMPACT ALERTS ENGINE (Section 44)

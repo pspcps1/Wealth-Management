@@ -255,7 +255,7 @@ object ReportPackExporter {
             y += 15f
             val tax = pack.taxReport
             c1.drawText(
-                "Estimated Tax Liability: ${CurrencyFormatter.formatInrCompact(tax.totalEstimatedTaxLiability)} | Tax-Free LTCG Harvestable: ${CurrencyFormatter.formatInrCompact(tax.harvestableTaxFreeLtcg)} (${tax.taxRuleVersion})",
+                "Illustrative equity tax ${CurrencyFormatter.formatInrCompact(tax.totalEstimatedTaxLiability)} | Potential exempt gain ${CurrencyFormatter.formatInrCompact(tax.harvestableTaxFreeLtcg)} (${tax.taxRuleVersion})",
                 36f,
                 y,
                 bodyPaint

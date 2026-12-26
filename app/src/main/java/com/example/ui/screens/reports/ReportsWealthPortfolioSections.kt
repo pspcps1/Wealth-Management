@@ -515,7 +515,7 @@ fun PortfolioReportSectionContent(
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStatBox(
-                        title = "Realized Gain",
+                        title = "Estimated realised gain",
                         value = FinancialPrivacyManager.formatInrCompact(perf.realizedGain, isPrivacyMasked),
                         subtitle = "Redemptions / Matured",
                         valueColor = Slate900,
@@ -1005,7 +1005,8 @@ private fun HoldingPerformanceRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${item.categoryName} • ${String.format(Locale.US, "%.0f", item.holdingMonths)}m (${if (item.isLongTerm) "LTCG" else "STCG"}) • ${item.geography}",
+                text = if (item.asset.investmentDate.isBlank()) "${item.categoryName} · Purchase date missing"
+                    else "${item.categoryName} · ${item.holdingMonths.toInt()} months · ${item.geography}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Slate500,
                 fontSize = 10.sp

@@ -4,15 +4,15 @@ An offline-first Android tracker for Indian households. Review investments month
 
 ## Start here
 
-1. Open **Home → Household**. Rename **Me** or add profiles. Existing investments belong to **Me** after upgrading. Choose **Household** for the combined view.
-2. Use **Import** for a mutual fund or stock statement. Check the person, month, matching holdings and total. Use **Entry** for savings, cash, bonds, FDs, property or manually valued assets.
+1. **Dashboard** opens the combined portfolio. Swipe the bottom menu for Reports, Cards, Cashback, Money Lent, Loans, Insurance and Review. Open **Family & returns → Household**. Rename **Me** or add profiles. Existing investments belong to **Me** after upgrading. Choose **Household** for the combined view.
+2. Choose **Import** on Dashboard or Holdings for a JSON snapshot or broker statement. Check the person, month, matching holdings and total. Use **Entry** for savings, cash, bonds, FDs, property or manually valued assets.
 3. Confirm each month's closing values. Enter actual contributions and withdrawals when available, especially for redemptions. Review any carried balances before relying on returns.
 4. Use **Returns** to compare investments and expand **History & ownership** for recent balances or to move an entire holding to another profile. Its income history moves with it.
 5. Use **Income** to check payouts and **Tax** to review payslips and plan taxes. The eye button reveals masked figures.
 
-Home, Holdings and Entry support an individual investment view. Expenses, debts, insurance, goals, detailed reports and app settings are shared. Profiles group records in one local database and share the same app lock. Current household net worth deducts active loans and unpaid card balances. Historical reviews show assets because the app does not maintain a historical balance for every liability.
+Review, Holdings and Entry support an individual investment view. Expenses, debts, insurance, goals, detailed reports and app settings are shared. Profiles group records in one local database and share the same app lock. Current household net worth deducts active loans and unpaid card balances. Historical reviews show assets because the app does not maintain a historical balance for every liability.
 
-**More** contains detailed reports, credit cards, loans, money lent, cashback, insurance, recurring flows, financial calculators, categories and settings. **Home → Portfolio analysis & goals** opens the extended dashboard.
+**More** keeps import, recurring flows, calculators, categories and settings together.
 
 ## Import and update
 
@@ -29,7 +29,10 @@ For stocks try `Symbol,ISIN,Quantity,Average Price,LTP`. Select the type explici
 - Matching uses owner and category, stock ISIN or fund scheme and folio, with a unique name fallback. Identical repeated rows collapse. Conflicting or ambiguous matches stop the import.
 - **Update existing holdings** updates matching monthly valuations. Turn it off to add only new holdings. Holdings omitted from the file stay in place. An explicit zero is a valid closing value.
 - A statement is a snapshot. It cannot reconstruct historical purchase dates or actual sale proceeds. The first import provides a baseline. Enter correct purchase dates and cash flows for meaningful XIRR.
-- Monthly JSON snapshots require a valid `YYYY-MM` month. They are separate from full backup files.
+- **Import → Import portfolio snapshot · JSON** opens a file picker and a paste option. Check the month, holding count, balance and recurring items. The preview adds the rows and ignores any stale header total. A settled loan with a zero closing value stays in history and contributes no principal to assets or cost. Legacy holdings without an owner go to **Me**. Matching recurring items update by type and name.
+- Snapshot files only restore the fields they contain. Check missing bond schedules, TDS rates and purchase dates in Entry. A full backup is needed for other profiles, receipts and payslips.
+- XIRR needs purchase dates. Investments with missing dates still show their rupee gains. Reports compare recorded balances and cash flows through the selected period. Planned SIPs do not count as a second deposit.
+- The equity sale scenario covers dated Indian shares and ELSS, assuming eligible transactions and an unused annual exemption per taxpayer. It excludes other funds, prior sales, losses, surcharge and cess. Do not add that hypothetical amount to salary tax.
 
 ## Understand the reports
 
@@ -41,9 +44,9 @@ Confirm the gross amount, TDS, principal and bank date from **Income**. Edit the
 
 ## Salary and tax
 
-- Choose one person in **Tax**. Select a text-based PDF, enter a PDF password if needed, then verify monthly gross salary, employee PF and income tax before saving. Scans and unfamiliar layouts may require manual entry. One record per person and month replaces the previous record. Combine multiple employers for a month.
+- Choose one person in **Tax**. Select a text-based PDF, enter a PDF password if needed, then verify actual monthly gross, employee PF, income tax, professional tax, net pay and meal benefit before saving. Scans and unfamiliar layouts may require manual entry. One record per person and month replaces the previous record. Combine multiple employers for a month.
 - **Automatic monthly credits** is opt-in. Confirm take-home pay, total monthly EPF credit excluding EPS, and meal benefit. Choose existing accounts or create new ones. Blank amounts disable that credit. Starting next month, opening the app posts credits once per month and catches up on missed months. Manually recorded closing balances take priority. These are local ledger entries. No bank transfers, Gmail access or SMS permissions are involved.
-- The **new regime** is selected by default. Compare both regimes and enter annual declarations. The salary projection uses the mean gross pay of saved months × 12 unless overridden. Only recorded employee PF, income receipts and tax credits are automatic. Enter other eligible investments, planned PF, exemptions, projected ordinary income and other tax paid separately. Do not repeat imported figures. Portfolio appreciation is not treated as realised taxable income.
+- The **new regime** is selected by default. Compare both regimes and enter annual declarations. The salary projection uses the mean gross pay of saved months × 12 unless overridden. Only recorded employee PF, professional tax, income receipts and tax credits are automatic. Professional tax reduces old-regime salary only. Missing payslips can overstate tax remaining because projected TDS is never treated as paid. Enter other eligible investments, planned PF, exemptions, projected ordinary income and other tax paid separately. Do not repeat imported figures. Portfolio appreciation is not treated as realised taxable income.
 - The estimate covers resident individuals with ordinary slab income for FY 2025–26 and FY 2026–27. It includes standard deductions, age bands for the old regime, selected deductions, rebate, marginal relief, surcharge and 4% cess. Enter eligible health deductions after checking individual and parental limits. Special-rate capital gains, business income, losses, clubbing, interest and penalties are outside this estimate. Verify eligibility, Form 16, AIS and Form 26AS before filing.
 - **Save tax summary as image** writes a PNG to a destination you select after revealing amounts. It omits the original PDF and account identifiers. Treat the image as private.
 
@@ -62,4 +65,4 @@ cd Wealth-Management
 
 Gradle 9.3.1 is pinned by the included wrapper. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Android generates a local debug key. A build signed with a different key cannot update an existing installation in place. Back up your data before changing builds. Release signing and optional Firebase features require your own configuration.
 
-Room schema 9 adds investment owners, income records, salary slips and annual declarations through a migration from version 8. Full JSON backups include those records. Store exported backups securely. Do not commit real statements, salary documents, local settings, signing files or backups.
+Room schema 10 preserves existing salary slips and adds optional professional tax, net pay and meal amounts. Schema 9 adds investment owners, income records, salary slips and annual declarations through a migration from version 8. Full JSON backups include those records. Store exported backups securely. Do not commit real statements, salary documents, local settings, signing files or backups.

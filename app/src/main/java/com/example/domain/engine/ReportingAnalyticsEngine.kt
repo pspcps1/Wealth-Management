@@ -294,12 +294,7 @@ object ReportingAnalyticsEngine {
         )
 
         // 8. TAX & COMPLIANCE ENGINE (ESTIMATED)
-        val taxReport = buildTaxComplianceReport(
-            basePerf = basePerf,
-            categories = categories,
-            assets = assets,
-            currentValues = currentValues
-        )
+        val taxReport = buildTaxComplianceReport(basePerf, period)
 
         // 9. CUSTOM / AD-HOC REPORT
         val customReport = buildCustomAdhocReport(
@@ -544,7 +539,7 @@ object ReportingAnalyticsEngine {
 
             val gain = curVal - costBasis
             val roi = if (costBasis > 0.0) (gain / costBasis) * 100.0 else 0.0
-            val months = estimateHoldingMonths(asset.investmentDate)
+            val months = estimateHoldingMonths(asset.investmentDate, period)
             val isLongTerm = months >= 12.0
             val annualYieldIncome = IncomeSchedule.payouts(asset, period, period.plusMonths(11)).sumOf { it.gross }
 
@@ -839,73 +834,30 @@ object ReportingAnalyticsEngine {
         )
     }
 
-    private fun buildTaxComplianceReport(
-        basePerf: PortfolioPerformanceReport,
-        categories: List<CategoryEntity>,
-        assets: List<AssetEntity>,
-        currentValues: List<AssetMonthlyValueEntity>
-    ): TaxComplianceReport {
-        val catById = categories.associateBy { it.id }
-        val valByAssetId = currentValues.associateBy { it.assetId }
-
-        var debtGoldGain = 0.0
-        var cryptoGain = 0.0
-        var taxExemptGain = 0.0
-
-        for (asset in assets.filter { it.status == "ACTIVE" && it.categoryId != "money_lent" }) {
-            val snap = valByAssetId[asset.id] ?: continue
-            val curVal = snap.value.coerceAtLeast(0.0)
-            val cost = (if (snap.investedAmount > 0.0) snap.investedAmount else asset.initialInvestedAmount.takeIf { it > 0.0 } ?: curVal)
-                .coerceAtLeast(0.0)
-            val gain = (curVal - cost).coerceAtLeast(0.0)
-            if (gain <= 0.0) continue
-
-            val catId = (catById[asset.categoryId]?.id ?: asset.categoryId).lowercase(Locale.US)
-            when {
-                catId in setOf("epf", "ppf", "ssy", "sovereign_gold_bonds") -> taxExemptGain += gain
-                catId == "crypto" -> cryptoGain += gain
-                catId !in setOf("mutual_funds", "indian_stocks", "us_stocks", "elss", "reits") -> debtGoldGain += gain
-            }
-        }
-
-        val equityLtcgTaxable = (basePerf.eligibleEquityLtcgGain - basePerf.annualLtcgExemptionLimit).coerceAtLeast(0.0)
+    private fun buildTaxComplianceReport(basePerf: PortfolioPerformanceReport, period: YearMonth): TaxComplianceReport {
+        val year = if (period.monthValue >= 4) period.year else period.year - 1
+        val equityLtcgTaxable = basePerf.eligibleEquityLtcgGain - basePerf.harvestableTaxFreeLtcgNow
         val buckets = listOf(
             TaxCapitalGainBucket(
-                bucketName = "Equity & Mutual Funds — LTCG",
+                bucketName = "Indian stocks & ELSS — LTCG",
                 holdingPeriodRule = "> 12 Months Holding",
                 applicableTaxRateLabel = "12.5% above ₹1.25L/yr",
                 unrealizedGain = basePerf.eligibleEquityLtcgGain,
-                realizedGain = basePerf.realizedGain,
+                realizedGain = 0.0,
                 estimatedTaxInr = equityLtcgTaxable * 0.125
             ),
             TaxCapitalGainBucket(
-                bucketName = "Equity & Mutual Funds — STCG",
+                bucketName = "Indian stocks & ELSS — STCG",
                 holdingPeriodRule = "≤ 12 Months Holding",
                 applicableTaxRateLabel = "20.0% Flat (Sec 111A)",
                 unrealizedGain = basePerf.eligibleEquityStcgGain,
                 realizedGain = 0.0,
                 estimatedTaxInr = basePerf.eligibleEquityStcgGain * 0.20
             ),
-            TaxCapitalGainBucket(
-                bucketName = "Debt, FD, RD, Gold & Real Estate",
-                holdingPeriodRule = "Slab / 24M LTCG",
-                applicableTaxRateLabel = "12.5% – 30% Slab",
-                unrealizedGain = debtGoldGain,
-                realizedGain = 0.0,
-                estimatedTaxInr = debtGoldGain * 0.20
-            ),
-            TaxCapitalGainBucket(
-                bucketName = "EEE Tax-Exempt (EPF, PPF, SSY, SGB)",
-                holdingPeriodRule = "Statutory Exempt",
-                applicableTaxRateLabel = "0% Tax-Free",
-                unrealizedGain = taxExemptGain,
-                realizedGain = 0.0,
-                estimatedTaxInr = 0.0
-            )
         )
 
         return TaxComplianceReport(
-            taxYearLabel = "FY 2025-26 / AY 2026-27",
+            taxYearLabel = "FY $year–${(year + 1) % 100}",
             taxRuleVersion = basePerf.taxRuleVersionUsed,
             preTaxReturnXirr = basePerf.xirrPercent,
             estimatedPostTaxReturnXirr = basePerf.estimatedPostTaxXirrPercent,
@@ -1104,8 +1056,8 @@ object ReportingAnalyticsEngine {
                 FinancialInsightCardModel(
                     id = "insight_tax_harvest",
                     title = "LTCG Tax-Free Harvesting Window",
-                    headline = "${CurrencyFormatter.formatInrCompact(taxReport.harvestableTaxFreeLtcg)} of Equity LTCG can be harvested tax-free this FY",
-                    detail = "Potential tax saved: ${CurrencyFormatter.formatInrCompact(taxReport.potentialTaxSavedByHarvesting)} under Sec 112A ₹1.25L annual exemption (${taxReport.taxYearLabel}).",
+                    headline = "${CurrencyFormatter.formatInrCompact(taxReport.harvestableTaxFreeLtcg)} of potential long-term equity gains to review",
+                    detail = "Assuming no exemption used, illustrative tax reduction of ${CurrencyFormatter.formatInrCompact(taxReport.potentialTaxSavedByHarvesting)} under Sec 112A ₹1.25L annual exemption (${taxReport.taxYearLabel}).",
                     epistemicType = InsightEpistemicType.ESTIMATE,
                     tone = InsightTone.POSITIVE,
                     targetCategory = ReportCategoryTab.TAX
@@ -1144,16 +1096,10 @@ object ReportingAnalyticsEngine {
         return "${DateFormatSymbols().shortMonths[m]} ${snap.year}"
     }
 
-    private fun estimateHoldingMonths(dateStr: String): Double {
-        if (dateStr.isBlank()) return 14.0
-        return try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val parsed = sdf.parse(dateStr.trim()) ?: return 14.0
-            val diff = (System.currentTimeMillis() - parsed.time).coerceAtLeast(0L)
-            TimeUnit.MILLISECONDS.toDays(diff) / 30.4375
-        } catch (_: Exception) {
-            14.0
-        }
+    private fun estimateHoldingMonths(dateStr: String, period: YearMonth): Double {
+        val purchase = runCatching { java.time.LocalDate.parse(dateStr) }.getOrNull() ?: return 0.0
+        val end = minOf(java.time.LocalDate.now(), period.atEndOfMonth())
+        return java.time.temporal.ChronoUnit.MONTHS.between(purchase, end).coerceAtLeast(0).toDouble()
     }
 
     private fun parseDaysUntil(dateStr: String): Long? {

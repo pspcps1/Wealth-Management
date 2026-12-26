@@ -465,7 +465,8 @@ class PortfolioRepository(private val db: AppDatabase) {
     // Accumulate each recorded flow once, even across multiple months. Never add a
     // planned SIP to a balance which already includes that SIP.
     private suspend fun capitalByAsset(start: String?, end: String): Map<Long, Capital> {
-        if (start == null) return emptyMap()
+        if (start == null || start == end) return emptyMap()
+        if (start > end) return capitalByAsset(end, start).mapValues { (_, flow) -> Capital(flow.removed, flow.added) }
         return portfolioDao.getAllValuesList().filter { it.snapshotId <= end }.groupBy { it.assetId }.mapValues { (_, history) ->
             val sorted = history.sortedBy { it.snapshotId }
             var prior: AssetMonthlyValueEntity? = null
@@ -551,7 +552,7 @@ class PortfolioRepository(private val db: AppDatabase) {
         val investmentCatIds = allCategories.filter {
             (it.groupType == "INVESTMENT" || it.groupType == "RETIREMENT") && includedCategories.contains(it.id)
         }.map { it.id }.toSet()
-        val investmentAssetIds = allAssets.filter { investmentCatIds.contains(it.categoryId) }.map { it.id }.toSet()
+        val investmentAssetIds = allAssets.filter { it.categoryId != "money_lent" && investmentCatIds.contains(it.categoryId) }.map { it.id }.toSet()
 
         val totalInvestmentCurrent = currentValues.filterKeys { investmentAssetIds.contains(it) }.values.sumOf { it.value }
         val totalInvestmentCost = currentValues.filterKeys { investmentAssetIds.contains(it) }.values.sumOf {
@@ -580,7 +581,7 @@ class PortfolioRepository(private val db: AppDatabase) {
             previousValue = totalPrevious,
             growth = growth,
             timeRange = timeRange,
-            totalInvested = if (totalInvestmentCost > 0) totalInvestmentCost else totalInvested,
+            totalInvested = totalInvested,
             investmentReturn = investmentReturn,
             activeMonthlySips = totalSipInflows,
             comparisonSnapshotId = compSnapshot?.id,
@@ -862,9 +863,8 @@ class PortfolioRepository(private val db: AppDatabase) {
     ): TwoPeriodComparison {
         val allCategories = portfolioDao.getAllCategoriesList()
         val allAssets = portfolioDao.getAllAssetsList()
-        val allSips = portfolioDao.getAllRecurringCashFlowsList()
-        val valuesA = portfolioDao.getValuesBySnapshotList(periodAId).associateBy { it.assetId }
-        val valuesB = portfolioDao.getValuesBySnapshotList(periodBId).associateBy { it.assetId }
+        val valuesA = portfolioDao.getValuesBySnapshotList(periodAId).recognized(allAssets)
+        val valuesB = portfolioDao.getValuesBySnapshotList(periodBId).recognized(allAssets)
 
         val includedCategories = allCategories.filter { isCategoryIncludedInView(it, view) }
         val includedCategoryIds = includedCategories.map { it.id }.toSet()
@@ -874,54 +874,39 @@ class PortfolioRepository(private val db: AppDatabase) {
         val totalA = valuesA.filterKeys { includedAssetIds.contains(it) }.values.sumOf { it.value }
         val totalB = valuesB.filterKeys { includedAssetIds.contains(it) }.values.sumOf { it.value }
 
-        // Total active SIPs in period B
-        val activeSipsB = allSips.filter { isFlowActiveInMonth(it, periodBId) && includedCategoryIds.contains(it.categoryId) }
-        val totalSipInflows = activeSipsB.sumOf { it.monthlyAmount }
-        val totalContributions = valuesB.filterKeys { includedAssetIds.contains(it) }.values.sumOf { it.contributions }
-        val totalWithdrawals = valuesB.filterKeys { includedAssetIds.contains(it) }.values.sumOf { it.withdrawals }
-
-        // Category comparisons
+        // Recorded contributions already include applied SIPs. A recurring rule alone is not a deposit.
+        val flows = capitalByAsset(periodAId, periodBId).filterKeys { it in includedAssetIds }
         val assetsByCat = includedAssets.groupBy { it.categoryId }
-        val sipsByCat = activeSipsB.groupBy { it.categoryId }
 
         val catComparisons = includedCategories.map { cat ->
             val catAssets = assetsByCat[cat.id] ?: emptyList()
             val catAssetIds = catAssets.map { it.id }.toSet()
             val valA = valuesA.filterKeys { catAssetIds.contains(it) }.values.sumOf { it.value }
             val valB = valuesB.filterKeys { catAssetIds.contains(it) }.values.sumOf { it.value }
-            val catSip = sipsByCat[cat.id]?.sumOf { it.monthlyAmount } ?: 0.0
-            val catContrib = valuesB.filterKeys { catAssetIds.contains(it) }.values.sumOf { it.contributions }
-            val catWithdr = valuesB.filterKeys { catAssetIds.contains(it) }.values.sumOf { it.withdrawals }
+            val categoryFlows = catAssetIds.mapNotNull { flows[it] }
 
             CategoryComparisonItem(
                 category = cat,
                 valueA = valA,
                 valueB = valB,
-                sipInflows = catSip,
-                contributions = catContrib,
-                withdrawals = catWithdr
+                contributions = categoryFlows.sumOf { it.added },
+                withdrawals = categoryFlows.sumOf { it.removed }
             )
         }.filter { it.valueA > 0 || it.valueB > 0 }
 
         // Asset comparisons
         val catMap = allCategories.associateBy { it.id }
-        val sipsByAsset = activeSipsB.filter { it.assetId != null }.groupBy { it.assetId }
 
         val assetComparisons = includedAssets.map { asset ->
             val valA = valuesA[asset.id]?.value ?: 0.0
             val valB = valuesB[asset.id]?.value ?: 0.0
-            val assetSip = sipsByAsset[asset.id]?.sumOf { it.monthlyAmount } ?: 0.0
-            val assetContrib = valuesB[asset.id]?.contributions ?: 0.0
-            val assetWithdr = valuesB[asset.id]?.withdrawals ?: 0.0
-
             AssetComparisonItem(
                 asset = asset,
                 categoryName = catMap[asset.categoryId]?.name ?: asset.categoryId,
                 valueA = valA,
                 valueB = valB,
-                sipInflows = assetSip,
-                contributions = assetContrib,
-                withdrawals = assetWithdr
+                contributions = flows[asset.id]?.added ?: 0.0,
+                withdrawals = flows[asset.id]?.removed ?: 0.0
             )
         }.filter { it.valueA > 0 || it.valueB > 0 }
 
@@ -936,9 +921,8 @@ class PortfolioRepository(private val db: AppDatabase) {
             periodBLabel = formatSnapshotLabel(periodBId),
             totalA = totalA,
             totalB = totalB,
-            totalSipInflows = totalSipInflows,
-            totalContributions = totalContributions,
-            totalWithdrawals = totalWithdrawals,
+            totalContributions = flows.values.sumOf { it.added },
+            totalWithdrawals = flows.values.sumOf { it.removed },
             categoryComparisons = catComparisons.sortedByDescending { it.valueB },
             assetComparisons = assetComparisons.sortedByDescending { it.valueB },
             expenseA = expA,
