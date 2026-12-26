@@ -161,4 +161,19 @@ class WealthReviewTest {
         assertEquals(100.0, x.absoluteGain, .01)
         assertEquals(x.xirrPercentage!!, XirrEngine.calculateAggregatedXirr(listOf(x), "2024-12-31")!!,.01)
     }
+
+    @Test fun equityScenarioSharesOneAllowancePerPersonWithoutGuessingDates() {
+        val assets = (1L..4L).map { id ->
+            AssetEntity(id = id, categoryId = "indian_stocks", name = "Stock $id",
+                ownerId = if (id == 3L) "other" else "self",
+                investmentDate = if (id == 4L) "" else "2023-01-01")
+        }
+        val values = assets.map { AssetMonthlyValueEntity(it.id,"2025-12",200000.0,100000.0) }
+        val report = com.example.domain.engine.UnifiedFinancialEngine.calculatePerformanceReport(
+            emptyList(), assets, values, emptyList(), null)
+        assertEquals(300000.0, report.eligibleEquityLtcgGain,.01)
+        assertEquals(225000.0, report.harvestableTaxFreeLtcgNow,.01)
+        assertEquals(9375.0, report.estimatedTaxLiability,.01)
+        assertNull(report.xirrPercent)
+    }
 }

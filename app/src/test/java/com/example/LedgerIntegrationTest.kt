@@ -108,7 +108,7 @@ class LedgerIntegrationTest {
         val dao = db.portfolioDao()
         val person = Investor("mother", "Mother")
         dao.saveInvestor(person)
-        val slip = SalarySlip(person.id,"2026-05",50000.0,100.0,1000.0)
+        val slip = SalarySlip(person.id,"2026-05",50000.0,100.0,1000.0,150.0,47750.0,1000.0)
         val plan = TaxPlan(person.id, 2026, age = 61, otherIncome = 4000.0)
         dao.saveSlip(slip)
         dao.savePlan(plan)
@@ -126,5 +126,39 @@ class LedgerIntegrationTest {
         assertEquals(credit, dao.receipts().single())
         assertEquals(person.id, dao.getAllAssetsList().single().ownerId)
         assertEquals(10.0, dao.getAllAssetsList().single().tdsPercent,.001)
+    }
+
+    @Test fun comparisonsUseTheWholeIntervalAndDoNotAddPlannedSips() = runBlocking {
+        val view = PortfolioViewEntity("all", "All", true, "*")
+        val id = repo.saveAsset(AssetEntity(categoryId = "mutual_funds", name = "Fund"))
+        repo.saveRecurringCashFlow(RecurringCashFlowEntity(name = "Plan", type = "SIP", assetId = id,
+            monthlyAmount = 500.0, startMonth = "2026-01"))
+        listOf("2026-01", "2026-02", "2026-03").forEachIndexed { index, month ->
+            repo.saveSnapshot(MonthlySnapshotEntity(month, 2026, index + 1))
+        }
+        repo.saveAssetValue(AssetMonthlyValueEntity(id, "2026-01", 1000.0, 1000.0))
+        repo.saveAssetValue(AssetMonthlyValueEntity(id, "2026-02", 1600.0, 1500.0, contributions = 500.0))
+        repo.saveAssetValue(AssetMonthlyValueEntity(id, "2026-03", 1530.0, 1400.0, withdrawals = 100.0))
+        val result = repo.compareTwoPeriods("2026-01", "2026-03", view)
+        assertEquals(400.0, result.totalNetCapitalInflows, .001)
+        assertEquals(130.0, result.organicDiff, .001)
+        assertEquals(130.0, result.assetComparisons.single().organicDiff, .001)
+        assertEquals(130.0, result.categoryComparisons.single().organicDiff, .001)
+        assertEquals(-130.0, repo.compareTwoPeriods("2026-03", "2026-01", view).organicDiff, .001)
+    }
+
+    @Test fun migratedPayslipsKeepRecordedFigures() {
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("ALTER TABLE salary_slips RENAME TO placeholder")
+        sqlite.execSQL("""CREATE TABLE salary_slips (ownerId TEXT NOT NULL, month TEXT NOT NULL,
+            gross REAL NOT NULL, tds REAL NOT NULL, employeePf REAL NOT NULL, PRIMARY KEY(ownerId, month))""")
+        sqlite.execSQL("INSERT INTO salary_slips VALUES ('self','2026-09',100000,4000,5000)")
+        AppDatabase.MIGRATION_9_10.migrate(sqlite)
+        sqlite.query("SELECT * FROM salary_slips").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(4000.0, it.getDouble(it.getColumnIndexOrThrow("tds")), .01)
+            for (column in listOf("takeHome", "meal", "professionalTax"))
+                assertTrue(it.isNull(it.getColumnIndexOrThrow(column)))
+        }
     }
 }
