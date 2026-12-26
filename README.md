@@ -14,6 +14,14 @@ Use the profile switcher on Dashboard, Holdings, Entry, Expenses, Reports, Cards
 
 **More** keeps import, recurring flows, calculators, categories and settings together.
 
+## Try the eight-month demo
+
+Open **More → Settings → Load 8-Month Sample Data**. The sample opens on Dashboard and ends in the current month. **Exit demo** returns to your personal portfolio. The demo uses a temporary in-memory database and excludes sample entries from daily backups. Use synthetic entries while exploring. Device preferences and planning settings remain shared.
+
+For the unchanged sample, the final statement has ₹40,22,800 in assets. This includes ₹2,18,000 in cash and meal balances. Investment value is ₹38,04,800 and cost is ₹29,05,000, for an unrealised gain of ₹8,99,800. Net worth separately deducts outstanding loans and card dues. Compare the same month, profile and complete portfolio filter across screens.
+
+If you used an older sample loader, keep any backup made before that load. Older versions could replace personal records. Updating the app cannot reconstruct deleted records.
+
 ## Import and update
 
 Use a text CSV, TSV, first-sheet XLSX or paste rows with headers. For example, these are fictitious mutual fund holdings.
@@ -47,6 +55,8 @@ A minimal monthly snapshot can look like this. You can import the same file agai
   ]
 }
 ```
+
+If a holding has no entry for a month, the balance can carry forward from its latest earlier statement. A warning identifies carried balances. Check them in **Entry**. Deposits and withdrawals do not repeat, and a recorded zero stays zero.
 
 ## Understand the reports
 
