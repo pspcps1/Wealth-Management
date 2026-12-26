@@ -68,9 +68,9 @@ data class CashbackRefundUiState(
         get() = "$selectedYear"
 }
 
-class CashbackRefundViewModel(application: Application) : AndroidViewModel(application) {
+class CashbackRefundViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
-    private val repository = CashbackRefundRepository.getInstance(application)
+    private val repository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
     private val prefs = application.getSharedPreferences("cashback_custom_sources_prefs", android.content.Context.MODE_PRIVATE)
 
     private val _customPlatforms = MutableStateFlow<Set<String>>(loadCustomPlatforms())

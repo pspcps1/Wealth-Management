@@ -16,9 +16,12 @@ data class CashbackRefundSummary(
 )
 
 class CashbackRefundRepository(
-    private val dao: CashbackRefundDao
+    private val dao: CashbackRefundDao,
+    private val ownerId: String? = null
 ) {
-    val allItems: Flow<List<CashbackRefundEntity>> = dao.getAllItems()
+    val allItems: Flow<List<CashbackRefundEntity>> = dao.getAllItems().map { rows ->
+        rows.filter { ownerId == null || it.ownerId == ownerId }
+    }
 
     val summary: Flow<CashbackRefundSummary> = allItems.map { list ->
         var cashbackReceived = 0.0
@@ -45,9 +48,11 @@ class CashbackRefundRepository(
 
     suspend fun saveItem(item: CashbackRefundEntity): Long {
         return if (item.id == 0L) {
-            dao.insertItem(item)
+            dao.insertItem(item.copy(ownerId = ownerId ?: item.ownerId))
         } else {
-            dao.updateItem(item)
+            val existing = requireNotNull(dao.getItemById(item.id))
+            require(ownerId == null || existing.ownerId == ownerId)
+            dao.updateItem(item.copy(ownerId = existing.ownerId))
             item.id
         }
     }
@@ -67,6 +72,8 @@ class CashbackRefundRepository(
     suspend fun markPending(id: Long) {
         dao.markItemPending(id)
     }
+
+    fun forOwner(id: String?) = CashbackRefundRepository(dao, id)
 
     companion object {
         @Volatile

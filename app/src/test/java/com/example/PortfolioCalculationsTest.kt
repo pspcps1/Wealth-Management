@@ -155,6 +155,8 @@ class PortfolioCalculationsTest {
             categories = cats,
             assets = assets,
             currentValues = values,
+            targetAllocations = ReportingAnalyticsEngine.defaultTargetAllocations()
+                .zip(listOf(45.0, 20.0, 15.0, 10.0, 10.0)) { bucket, weight -> bucket.copy(targetPercent = weight) },
             monthlySipBudget = 25000.0
         )
 

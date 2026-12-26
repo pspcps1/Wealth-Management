@@ -34,15 +34,9 @@ fun MoreScreen(
     portfolioViewModel: com.example.ui.screens.portfolio.PortfolioViewModel? = null,
     onNavigateToCalculators: () -> Unit,
     onNavigateToRecurring: () -> Unit,
-    onNavigateToLoans: () -> Unit = {},
-    onNavigateToInsurance: () -> Unit = {},
-    onNavigateToCreditCards: () -> Unit = {},
-    onNavigateToCashbackRefund: () -> Unit = {},
-    onNavigateToMoneyLent: () -> Unit = {},
-    onNavigateToReports: () -> Unit,
     onNavigateToCategories: () -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToPortfolio: () -> Unit = {}
+    onImported: (String, String) -> Unit
 ) {
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     var showProfileDialog by remember { mutableStateOf(false) }
@@ -162,22 +156,15 @@ fun MoreScreen(
                 )
             }
 
-            // Import Investment Statements (Excel / CSV) Card
+            // Import investments Card
             item {
                 MoreNavigationCard(
-                    title = "Import Investment Statements (Excel / CSV)",
-                    subtitle = "Import Groww, Zerodha, CAMS Mutual Funds & Stocks (.xlsx, .csv) with Folio, ISIN, Units & XIRR",
+                    title = "Import investments",
+                    subtitle = "JSON snapshots, broker spreadsheets or pasted rows",
                     icon = Icons.Default.FileDownload,
                     iconBgColor = Color(0xFFDCFCE7),
                     iconTint = Color(0xFF15803D),
-                    badgeText = "NEW",
-                    onClick = {
-                        if (portfolioViewModel != null) {
-                            showInvestmentImportDialog = true
-                        } else {
-                            onNavigateToPortfolio()
-                        }
-                    },
+                    onClick = { showInvestmentImportDialog = true },
                     testTag = "btn_more_import_investments"
                 )
             }
@@ -185,8 +172,8 @@ fun MoreScreen(
             // Financial Calculators Card
             item {
                 MoreNavigationCard(
-                    title = "Wealth & Financial Calculators",
-                    subtitle = "SIP, Step-Up SIP, FIRE freedom, Lumpsum, SWP, CAGR, Loans/EMI, FD/RD, PPF & NPS planners",
+                    title = "Calculators",
+                    subtitle = "Investments, retirement, salary and loans",
                     icon = Icons.Default.Calculate,
                     iconBgColor = Color(0xFFDCFCE7),
                     iconTint = Color(0xFF16A34A),
@@ -199,94 +186,12 @@ fun MoreScreen(
             item {
                 MoreNavigationCard(
                     title = "Recurring SIPs & Cash Inflows",
-                    subtitle = "Monthly mutual fund SIPs, salary, meal coupons & date ranges for true organic return calculations",
+                    subtitle = "Manage amounts, frequency and dates",
                     icon = Icons.Default.Repeat,
                     iconBgColor = Color(0xFFEDE9FE),
                     iconTint = Color(0xFF7C3AED),
                     onClick = onNavigateToRecurring,
                     testTag = "btn_more_recurring"
-                )
-            }
-
-            // Loans & Liabilities Management Card
-            item {
-                MoreNavigationCard(
-                    title = "Loans & Liabilities Tracker",
-                    subtitle = "Home, car, education & personal loans, EMI schedules, amortization breakdown & prepayment payoff planner",
-                    icon = Icons.Default.AccountBalance,
-                    iconBgColor = Color(0xFFFEE2E2),
-                    iconTint = HighDensityExpenseRed,
-                    onClick = onNavigateToLoans,
-                    testTag = "btn_more_loans"
-                )
-            }
-
-            // Insurance Shield & Policies Card
-            item {
-                MoreNavigationCard(
-                    title = "Insurance Shield & Policies",
-                    subtitle = "Term Life, Health cover, critical illness, policy numbers, nominees, sum assured & renewal due alerts",
-                    icon = Icons.Default.Shield,
-                    iconBgColor = Color(0xFFDCFCE7),
-                    iconTint = HighDensityIncomeGreen,
-                    onClick = onNavigateToInsurance,
-                    testTag = "btn_more_insurance"
-                )
-            }
-
-            // Credit Cards & PDF Statement Vault Card
-            item {
-                MoreNavigationCard(
-                    title = "💳 Credit Cards & Statement Vault",
-                    subtitle = "Manage cards (ICICI, HDFC, Axis, etc.), encrypted PDF statements, auto bank passwords & bill dues",
-                    icon = Icons.Default.CreditCard,
-                    iconBgColor = Color(0xFFFEF3C7),
-                    iconTint = Color(0xFFB45309),
-                    badgeText = "NEW",
-                    onClick = onNavigateToCreditCards,
-                    testTag = "btn_more_credit_cards"
-                )
-            }
-
-            // Cashback & Refunds Tracker Card
-            item {
-                MoreNavigationCard(
-                    title = "💰 Cashback & Refunds Tracker",
-                    subtitle = "Track standalone cashbacks, merchant returns, expected refund dates & recovered savings",
-                    icon = Icons.Default.Savings,
-                    iconBgColor = Color(0xFFECFDF5),
-                    iconTint = Color(0xFF047857),
-                    badgeText = "NEW",
-                    onClick = onNavigateToCashbackRefund,
-                    testTag = "btn_more_cashback_refund"
-                )
-            }
-
-            // Money Given / Lent & Reminders Tracker Card
-            item {
-                MoreNavigationCard(
-                    title = "🤝 Money Given / Lent & Reminders",
-                    subtitle = "Track money lent to friends/family with or without interest, tenure & due date reminders",
-                    icon = Icons.Default.Handshake,
-                    iconBgColor = Color(0xFFFFFBEB),
-                    iconTint = Color(0xFFD97706),
-                    badgeText = "REMINDERS",
-                    onClick = onNavigateToMoneyLent,
-                    testTag = "btn_more_money_lent"
-                )
-            }
-
-            // Reports, Analytics & Insights Navigation Card
-            item {
-                MoreNavigationCard(
-                    title = "📊 Reports, Analytics & Insights",
-                    subtitle = "9 Core Reports: Wealth Attribution, Portfolio (XIRR/TWRR), Cash Flow, Debt, Runway, Goals, Protection, Tax & PDF/CSV Pack",
-                    icon = Icons.Default.InsertChart,
-                    iconBgColor = HighDensityPrimaryContainer,
-                    iconTint = HighDensityPrimary,
-                    badgeText = "9 ENGINES",
-                    onClick = onNavigateToReports,
-                    testTag = "btn_more_reports"
                 )
             }
 
@@ -307,7 +212,7 @@ fun MoreScreen(
             item {
                 MoreNavigationCard(
                     title = "Settings & Data Controls",
-                    subtitle = "Load sample demo portfolio, restore default categories, clear data & isolation rules",
+                    subtitle = "Privacy, backups, restore and data controls",
                     icon = Icons.Default.Settings,
                     iconBgColor = Color(0xFFFEF3C7),
                     iconTint = Color(0xFFD97706),
@@ -458,7 +363,7 @@ fun MoreScreen(
     }
 
     if (showInvestmentImportDialog && portfolioViewModel != null) {
-        com.example.ui.screens.portfolio.InvestmentImportDialog(portfolioViewModel, { showInvestmentImportDialog = false })
+        com.example.ui.screens.portfolio.InvestmentImportDialog(portfolioViewModel, { showInvestmentImportDialog = false }, onImported)
     }
 }
 

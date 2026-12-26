@@ -43,16 +43,18 @@ import java.text.DateFormatSymbols
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
+    householdDebt: Double,
+    onImport: () -> Unit,
+    onReview: () -> Unit,
+    onSelectMonth: (String) -> Unit,
     onNavigateToMonthlyUpdate: () -> Unit,
     onNavigateToExpenses: () -> Unit,
     onNavigateToPortfolio: () -> Unit,
     onNavigateToRecurring: () -> Unit = {},
-    onNavigateToCalculators: () -> Unit = {},
     onNavigateToLoans: () -> Unit = {},
     onNavigateToInsurance: () -> Unit = {},
     onNavigateToCashbackRefund: () -> Unit = {},
     onNavigateToMoneyLent: () -> Unit = {},
-    onNavigateToCreditCards: () -> Unit = {},
     onNavigateToReports: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -60,7 +62,6 @@ fun DashboardScreen(
     var selectedDashboardMode by rememberSaveable { mutableStateOf("ALL") }
 
     var showMonthPicker by remember { mutableStateOf(false) }
-    var showViewPicker by remember { mutableStateOf(false) }
     var showCreateFilterDialog by remember { mutableStateOf(false) }
     var filterToEdit by remember { mutableStateOf<PortfolioViewEntity?>(null) }
     var showManageFiltersDialog by remember { mutableStateOf(false) }
@@ -118,7 +119,7 @@ fun DashboardScreen(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${state.userProfile.name}'s Portfolio",
+                                text = "Dashboard",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = HighDensityTextPrimary,
@@ -126,7 +127,7 @@ fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Snapshot: $activeSnapshotLabel",
+                                text = "$activeSnapshotLabel",
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                 color = HighDensityTextSecondary,
                                 maxLines = 1,
@@ -284,13 +285,13 @@ fun DashboardScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { viewModel.restoreDefaultCategories() },
+                            onClick = onImport,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Ensure Default Categories Exist", fontWeight = FontWeight.SemiBold)
+                            Text("Import holdings or snapshot", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -304,520 +305,94 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
-                // 1. Primary Net Worth Hero Card (Sovereign Emerald & Executive Navy Gradient — Placed First)
                 item {
-                    val summary = state.portfolioSummary
-                    val compLabel = summary?.comparisonSnapshotLabel ?: state.selectedTimeRange.label
-                    val liabilitiesTotal = state.loanSummary.totalOutstanding
-                    val totalVal = summary?.totalValue ?: 0.0
-                    val trueNetWorth = totalVal - liabilitiesTotal
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(brush = HeroCardGradient)
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            // Top Row: Net Worth Label & Growth Badge
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = (state.selectedView?.name ?: "TOTAL PORTFOLIO VALUE").uppercase(),
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 11.sp,
-                                            letterSpacing = 1.sp
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF5EEAD4),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (liabilitiesTotal > 0) {
-                                        Text(
-                                            text = "True Net Worth (after Debt): ${CurrencyFormatter.formatInrCompact(trueNetWorth)}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
-                                            color = Color.White.copy(alpha = 0.8f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                summary?.growth?.let { growth ->
-                                    val growthBg = if (growth.isPositive) Color(0xFF10B981).copy(alpha = 0.25f) else Color(0xFFEF4444).copy(alpha = 0.25f)
-                                    val growthTextColor = if (growth.isPositive) Color(0xFF6EE7B7) else Color(0xFFFCA5A5)
-                                    val pct = CurrencyFormatter.formatGrowthPercentage(growth.growthPercentage)
-
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = growthBg
-                                    ) {
-                                        Text(
-                                            text = "$pct vs ${state.selectedTimeRange.label}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = growthTextColor,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilledTonalButton(onClick = onImport, modifier = Modifier.weight(1f).testTag("import_home")) {
+                            Text("Import")
+                        }
+                        Button(onClick = onReview, modifier = Modifier.weight(1.55f).testTag("open_review"),
+                            colors = ButtonDefaults.buttonColors(containerColor = HighDensityPrimary)) {
+                            Text("Family & returns")
+                        }
+                    }
+                }
+                item {
+                    BalanceOverview(state, householdDebt, viewModel::selectTimeRange) { showProfileDialog = true }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showMonthPicker = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("btn_month_selector"),
+                            border = BorderStroke(1.dp, HighDensityCardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Icon(Icons.Default.CalendarMonth, null, Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(activeSnapshotLabel, color = HighDensityTextPrimary, fontSize = 13.sp)
+                        }
+                        OutlinedButton(onClick = { showManageFiltersDialog = true },
+                            modifier = Modifier.weight(1.45f).heightIn(min = 44.dp).testTag("btn_manage_filters"),
+                            border = BorderStroke(1.dp, HighDensityCardBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 10.dp)) {
+                            Text(state.selectedView?.name ?: "All assets", Modifier.weight(1f, false),
+                                color = HighDensityTextPrimary, fontSize = 13.sp, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Default.ExpandMore, "Change portfolio filter", Modifier.size(18.dp))
+                        }
+                    }
+                    if (state.snapshots.any { it.id == state.selectedSnapshotId && !it.isReviewed }) {
+                        TextButton(onClick = onNavigateToMonthlyUpdate,
+                            modifier = Modifier.testTag("badge_auto_copied_dashboard")) {
+                            Text("Review balances copied from last month", color = Color(0xFF92400E))
+                        }
+                    }
+                }
+                item {
+                    val received = state.monthReceipts
+                    val gross = received.sumOf { it.gross }
+                    val tds = received.sumOf { it.tds }
+                    val scheduled = state.recurringSummary.totalActiveInterestPayout
+                    Surface(Modifier.fillMaxWidth().clickable(onClick = onNavigateToReports)
+                        .testTag("card_dashboard_reports_insights_shortcut"),
+                        shape = RoundedCornerShape(18.dp), color = Color.White,
+                        border = BorderStroke(1.dp, HighDensityCardBorder)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Investment income", Modifier.weight(1f), color = HighDensityTextPrimary,
+                                    fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("Reports", color = HighDensityPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = HighDensityPrimary)
                             }
-
-                            // Big Value Display
-                            Text(
-                                text = summary?.let { CurrencyFormatter.formatInr(it.totalValue) } ?: "₹0",
-                                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp),
-                                fontWeight = FontWeight.Black,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            // Comparison amount vs benchmark with SIP & Capital breakdown
-                            summary?.growth?.let { growth ->
-                                if (growth.hasPreviousData) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color.White.copy(alpha = 0.1f),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Text(
-                                                text = "${CurrencyFormatter.formatInr(growth.diffAmount, showSign = true)} vs $compLabel",
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
-                                            )
-
-                                            val netCap = summary.newCapitalInvested
-                                            val orgGain = summary.marketOrganicGain
-                                            val orgPctStr = CurrencyFormatter.formatGrowthPercentage(summary.marketOrganicPercentage)
-                                            val orgSign = if (orgGain >= 0) "+" else ""
-
-                                            if (netCap > 0) {
-                                                Text(
-                                                    text = "⚡ Ex-SIP/Capital (${CurrencyFormatter.formatInrCompact(netCap)}): Market Return $orgSign${CurrencyFormatter.formatInrCompact(orgGain)} ($orgPctStr)",
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                                    color = Color(0xFF99F6E4),
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = "📈 Market Organic Return: $orgSign${CurrencyFormatter.formatInr(orgGain)} ($orgPctStr)",
-                                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                                    color = Color(0xFF99F6E4),
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                            HorizontalDivider(color = HighDensityCardBorder)
+                            if (received.isEmpty()) {
+                                Text("No passive income recorded for $activeSnapshotLabel.",
+                                    fontSize = 13.sp, color = HighDensityTextSecondary)
+                            } else {
+                                com.example.ui.screens.home.Metric("Passive income after TDS",
+                                    CurrencyFormatter.formatPaise(gross - tds), Color(0xFF047857))
+                                Text("Gross ${CurrencyFormatter.formatPaise(gross)}  ·  TDS ${CurrencyFormatter.formatPaise(tds)}",
+                                    color = HighDensityTextSecondary, fontSize = 12.sp)
                             }
-
-                            // Integrated Timeframe Selector (1M, 3M, 6M, 12M, All) inside Hero Card
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.12f))
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                TimeRangeOption.values().forEach { option ->
-                                    val isSelected = option == state.selectedTimeRange
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable { viewModel.selectTimeRange(option) }
-                                            .testTag("btn_time_range_${option.name}"),
-                                        color = if (isSelected) Color.White else Color.Transparent,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.padding(vertical = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = option.label,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                                                color = if (isSelected) HighDensityPrimary else Color.White.copy(alpha = 0.85f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Multi-Period Grid (3M, 6M, 12M)
-                            val m3 = state.multiRangeGrowths[TimeRangeOption.THREE_MONTHS]
-                            val m6 = state.multiRangeGrowths[TimeRangeOption.SIX_MONTHS]
-                            val m12 = state.multiRangeGrowths[TimeRangeOption.TWELVE_MONTHS]
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "3M GROWTH",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        color = Color.White.copy(alpha = 0.65f),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatGrowthPercentage(m3?.growthPercentage),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "6M GROWTH",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        color = Color.White.copy(alpha = 0.65f),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatGrowthPercentage(m6?.growthPercentage),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "12M GROWTH",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        color = Color.White.copy(alpha = 0.65f),
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatGrowthPercentage(m12?.growthPercentage),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-
-                            // Target Net Worth Goal Progress Bar inside Hero Card
-                            val targetGoal = state.userProfile.targetNetWorth
-                            if (targetGoal > 0) {
-                                val goalProgress = ((totalVal / targetGoal) * 100.0).coerceIn(0.0, 100.0)
-                                val goalFraction = (goalProgress / 100.0).toFloat().coerceIn(0.02f, 1f)
-                                val remainingGoal = (targetGoal - totalVal).coerceAtLeast(0.0)
-
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color.White.copy(alpha = 0.1f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { showProfileDialog = true }
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "🎯 Goal: ${CurrencyFormatter.formatInrCompact(targetGoal)}",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
-                                            )
-                                            Text(
-                                                text = if (remainingGoal > 0) {
-                                                    "${String.format("%.1f", goalProgress)}% • ${CurrencyFormatter.formatInrCompact(remainingGoal)} to go"
-                                                } else {
-                                                    "🎉 100% Goal Achieved!"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                                fontWeight = FontWeight.Bold,
-                                                color = Emerald300
-                                            )
-                                        }
-
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(7.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.18f))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(goalFraction)
-                                                    .fillMaxHeight()
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        Brush.horizontalGradient(
-                                                            colors = listOf(Emerald400, Emerald300)
-                                                        )
-                                                    )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            if (scheduled > 0.0) com.example.ui.screens.home.Metric("Scheduled interest after TDS",
+                                CurrencyFormatter.formatPaise(scheduled))
+                            com.example.ui.screens.home.Metric("Recorded expenses",
+                                CurrencyFormatter.formatInr(state.expenseSummary?.totalExpense ?: 0.0))
                         }
                     }
                 }
 
-                // 2. Unified Snapshot Month & Portfolio Filter Pills
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Month Pill Button
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White,
-                            border = BorderStroke(1.dp, HighDensityCardBorder),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { showMonthPicker = true }
-                                .testTag("btn_month_selector")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = HighDensityPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = activeSnapshotLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = HighDensityTextPrimary
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = HighDensityTextSecondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-
-                        // Auto-copied from previous month indicator pill
-                        val activeSnap = state.snapshots.find { it.id == state.selectedSnapshotId }
-                        if (activeSnap != null && !activeSnap.isReviewed) {
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFFFEF3C7),
-                                border = BorderStroke(1.dp, Color(0xFFF59E0B)),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { onNavigateToMonthlyUpdate() }
-                                    .testTag("badge_auto_copied_dashboard")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = Color(0xFFD97706),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "Auto-copied • Unreviewed",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFB45309)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Views Pills
-                        state.portfolioViews.forEach { view ->
-                            val isSelected = view.id == state.selectedView?.id
-                            val pillBg = if (isSelected) HighDensityPrimary else Color.White
-                            val pillTextColor = if (isSelected) Color.White else HighDensityTextSecondary
-                            val pillBorder = if (isSelected) HighDensityPrimary else HighDensityCardBorder
-
-                            Surface(
-                                shape = CircleShape,
-                                color = pillBg,
-                                border = BorderStroke(1.dp, pillBorder),
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { viewModel.selectPortfolioView(view) }
-                                    .testTag("view_chip_${view.id}")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(
-                                        start = 14.dp,
-                                        end = if (!view.isDefault) 8.dp else 14.dp,
-                                        top = 7.dp,
-                                        bottom = 7.dp
-                                    )
-                                ) {
-                                    Text(
-                                        text = view.name,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = pillTextColor
-                                    )
-
-                                    if (!view.isDefault) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit Filter",
-                                            tint = if (isSelected) Color.White.copy(alpha = 0.85f) else HighDensityTextSecondary,
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .clickable {
-                                                    filterToEdit = view
-                                                    showCreateFilterDialog = true
-                                                }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // + Add Custom Filter Pill Button
-                        Surface(
-                            shape = CircleShape,
-                            color = HighDensityPrimaryContainer,
-                            border = BorderStroke(1.dp, HighDensityPillBorder),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    filterToEdit = null
-                                    showCreateFilterDialog = true
-                                }
-                                .testTag("btn_add_custom_filter")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Filter",
-                                    tint = HighDensityPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Custom Filter",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = HighDensityPrimary
-                                )
-                            }
-                        }
-
-                        // Manage Filters Pill Button
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White,
-                            border = BorderStroke(1.dp, HighDensityCardBorder),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { showManageFiltersDialog = true }
-                                .testTag("btn_manage_filters")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = "Manage Filters",
-                                    tint = HighDensityTextSecondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Manage",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = HighDensityTextSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 3. Quick Access Hub 2x4 Module Grid
-                item {
-                    DashboardQuickAccessHubBar(
-                        onNavigateToMoneyLent = onNavigateToMoneyLent,
-                        onNavigateToCreditCards = onNavigateToCreditCards,
-                        onNavigateToCashbackRefund = onNavigateToCashbackRefund,
-                        onNavigateToLoans = onNavigateToLoans,
-                        onNavigateToInsurance = onNavigateToInsurance,
-                        onNavigateToRecurring = onNavigateToRecurring,
-                        onNavigateToReports = onNavigateToReports,
-                        onNavigateToCalculators = onNavigateToCalculators
-                    )
-                }
-
-                // 4. Compact "Reports & Insights" Shortcut Card (All 9 Core Categories + Epistemic Badges)
-                item {
-                    DashboardReportsInsightsShortcutCard(
-                        summary = state.portfolioSummary,
-                        expenseSummary = state.expenseSummary,
-                        loanSummary = state.loanSummary,
-                        onNavigateToReports = onNavigateToReports
-                    )
+                if (state.investments.investments.isNotEmpty()) item {
+                    InvestmentComparison(state.investments, activeSnapshotLabel, onNavigateToMonthlyUpdate)
                 }
 
                 // 5. Segmented Dashboard Focus Filter (Placed directly above the sections it filters)
                 item {
                     val modes = listOf(
-                        "ALL" to "All Overview",
-                        "WEALTH" to "Wealth & Goals",
-                        "REMINDERS" to "Cash Flow & Lent",
-                        "FIRE" to "FIRE & Tax"
+                        "ALL" to "All",
+                        "WEALTH" to "Wealth",
+                        "REMINDERS" to "Cash flow",
+                        "FIRE" to "FIRE"
                     )
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -866,7 +441,11 @@ fun DashboardScreen(
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "FIRE") {
                     state.fireForecast?.let { forecast ->
                         item {
-                            FireForecastCard(
+                            if (forecast.settings.monthlyExpenses <= 0) {
+                                OutlinedButton({ showFireSettingsDialog = true }, Modifier.fillMaxWidth()) {
+                                    Text("Set up retirement expenses & savings")
+                                }
+                            } else FireForecastCard(
                                 forecast = forecast,
                                 onEditSettings = { showFireSettingsDialog = true }
                             )
@@ -874,26 +453,15 @@ fun DashboardScreen(
                     }
                 }
 
-                // LTCG Tax Harvesting & Goal-Based Financial Buckets Card
+                // Goal allocations based on recorded expenses
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "WEALTH" || selectedDashboardMode == "FIRE") {
                     item {
-                        DashboardGoalAndTaxHarvestSection(
+                        DashboardGoals(
+                            monthlyExpenses = state.expenseSummary?.threeMonthAvg ?: 0.0,
                             assets = state.assets,
                             categories = state.categories,
                             currentValues = state.currentValues,
-                            onNavigateToMonthlyUpdate = onNavigateToMonthlyUpdate,
-                            onNavigateToReports = onNavigateToReports
-                        )
-                    }
-                }
-
-                // Financial Health Pulse: What's Going Good & What Needs Attention
-                if (selectedDashboardMode == "ALL" || selectedDashboardMode == "FIRE") {
-                    item {
-                        FinancialPulseCard(
-                            summary = state.portfolioSummary,
-                            categoryGrowths = state.categoryGrowths,
-                            fireForecast = state.fireForecast
+                            onNavigateToMonthlyUpdate = onNavigateToMonthlyUpdate
                         )
                     }
                 }
@@ -1275,158 +843,15 @@ fun DashboardScreen(
                     }
                 }
 
-                // Investment & Profit/Loss (P&L) Overview Card
                 item {
                     val summary = state.portfolioSummary
-                    val totalInvested = summary?.totalInvested ?: 0.0
-                    val totalValue = summary?.totalValue ?: 0.0
-                    val totalProfit = totalValue - totalInvested
-                    val returnPct = if (totalInvested > 0) (totalProfit / totalInvested) * 100.0 else null
-                    val isProfit = totalProfit >= 0
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color.White,
-                        shadowElevation = 1.dp,
-                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isProfit) Color(0xFF22C55E).copy(alpha = 0.15f) else Color(0xFFEF4444).copy(alpha = 0.15f),
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(if (isProfit) "📈" else "📉", style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                    }
-                                    Column {
-                                        Text(
-                                            text = "INVESTMENT RETURNS (P&L)",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                            fontWeight = FontWeight.Bold,
-                                            color = HighDensityTextSecondary
-                                        )
-                                        Text(
-                                            text = "Total Gain / Profit across holdings",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                            color = HighDensityTextSecondary.copy(alpha = 0.8f)
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (isProfit) Color(0xFF22C55E).copy(alpha = 0.15f) else Color(0xFFEF4444).copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = "${CurrencyFormatter.formatGrowthPercentage(returnPct)} ROI",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isProfit) Color(0xFF16A34A) else Color(0xFFDC2626),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-
-                            HorizontalDivider(color = Color(0xFFF1F5F9))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Total Invested",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = HighDensityTextSecondary
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatInr(totalInvested),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = HighDensityTextPrimary
-                                    )
-                                }
-
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "Total Profit / Gain",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = HighDensityTextSecondary
-                                    )
-                                    Text(
-                                        text = "${if (isProfit) "+" else ""}${CurrencyFormatter.formatInr(totalProfit)}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isProfit) Color(0xFF16A34A) else Color(0xFFDC2626)
-                                    )
-                                }
-                            }
-
-                            // Visual Return ratio bar
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0xFFE2E8F0))
-                                ) {
-                                    val ratio = if (totalValue > 0 && totalInvested > 0) {
-                                        (totalInvested / totalValue).toFloat().coerceIn(0.1f, 1f)
-                                    } else 0.5f
-
-                                    Row(modifier = Modifier.fillMaxSize()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(ratio)
-                                                .fillMaxHeight()
-                                                .background(HighDensityPrimary)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .weight((1f - ratio).coerceAtLeast(0.01f))
-                                                .fillMaxHeight()
-                                                .background(if (isProfit) Color(0xFF22C55E) else Color(0xFFEF4444))
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "● Invested Capital (${if (totalValue > 0) String.format("%.0f", (totalInvested / totalValue) * 100) else "0"}%)",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                        color = HighDensityPrimary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = "● Net Profit (${if (totalValue > 0) String.format("%.0f", (totalProfit / totalValue) * 100) else "0"}%)",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                        color = if (isProfit) Color(0xFF16A34A) else Color(0xFFDC2626),
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
+                    if (summary != null && summary.totalInvested > 0) {
+                        com.example.ui.screens.home.Panel("Value against cost") {
+                            com.example.ui.screens.home.Metric("Recorded cost", CurrencyFormatter.formatInr(summary.totalInvested))
+                            com.example.ui.screens.home.Metric("Closing value", CurrencyFormatter.formatInr(summary.totalValue))
+                            val delta = summary.totalValue - summary.totalInvested
+                            com.example.ui.screens.home.Metric("Change since cost", CurrencyFormatter.formatInr(delta, true))
+                            com.example.ui.screens.home.Hint("Includes all assets in this filter. Cash and stored balances are excluded from investment rankings.")
                         }
                     }
                 }
@@ -2060,7 +1485,7 @@ fun DashboardScreen(
         MonthPickerBottomSheet(
             snapshots = state.snapshots,
             selectedSnapshotId = state.selectedSnapshotId,
-            onSnapshotSelected = { viewModel.selectSnapshot(it) },
+            onSnapshotSelected = { viewModel.selectSnapshot(it); onSelectMonth(it) },
             onCreateSnapshot = { y, m -> viewModel.createNewSnapshot(y, m) },
             onDismiss = { showMonthPicker = false }
         )
@@ -2185,237 +1610,22 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun DashboardQuickAccessHubBar(
-    onNavigateToMoneyLent: () -> Unit,
-    onNavigateToCreditCards: () -> Unit,
-    onNavigateToCashbackRefund: () -> Unit,
-    onNavigateToLoans: () -> Unit,
-    onNavigateToInsurance: () -> Unit,
-    onNavigateToRecurring: () -> Unit,
-    onNavigateToReports: () -> Unit,
-    onNavigateToCalculators: () -> Unit
-) {
-    data class HubAction(
-        val id: String,
-        val label: String,
-        val icon: androidx.compose.ui.graphics.vector.ImageVector,
-        val tint: Color,
-        val bg: Color,
-        val onClick: () -> Unit
-    )
-    val actions = listOf(
-        HubAction("money_lent", "Money Lent", Icons.Default.Handshake, Color(0xFFD97706), Color(0xFFFFFBEB), onNavigateToMoneyLent),
-        HubAction("credit_cards", "Credit Cards", Icons.Default.CreditCard, Color(0xFF1D4ED8), Color(0xFFEFF6FF), onNavigateToCreditCards),
-        HubAction("cashback", "Cashback", Icons.Default.Savings, Color(0xFF0F766E), Color(0xFFCCFBF1), onNavigateToCashbackRefund),
-        HubAction("loans", "Loans & EMI", Icons.Default.AccountBalance, Color(0xFFDC2626), Color(0xFFFEF2F2), onNavigateToLoans),
-        HubAction("insurance", "Insurance", Icons.Default.Shield, Color(0xFF0D9488), Color(0xFFF0FDFA), onNavigateToInsurance),
-        HubAction("recurring", "SIPs & Flows", Icons.Default.Repeat, Color(0xFF0369A1), Color(0xFFE0F2FE), onNavigateToRecurring),
-        HubAction("reports", "Reports Hub", Icons.Default.Assessment, Color(0xFF0F766E), Color(0xFFCCFBF1), onNavigateToReports),
-        HubAction("calculators", "Calculators", Icons.Default.Calculate, Color(0xFF334155), Color(0xFFF1F5F9), onNavigateToCalculators)
-    )
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, HighDensityCardBorder),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            for (row in 0..1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (col in 0..3) {
-                        val act = actions[row * 4 + col]
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { act.onClick() }
-                                .testTag("hub_quick_action_${act.id}")
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = act.bg,
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = act.icon,
-                                            contentDescription = act.label,
-                                            tint = act.tint,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = act.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = HighDensityTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardGoalAndTaxHarvestSection(
+private fun DashboardGoals(
+    monthlyExpenses: Double,
     assets: List<AssetEntity>,
     categories: List<CategoryEntity>,
     currentValues: List<AssetMonthlyValueEntity>,
-    onNavigateToMonthlyUpdate: () -> Unit,
-    onNavigateToReports: () -> Unit
+    onNavigateToMonthlyUpdate: () -> Unit
 ) {
-    val valuesMap = remember(currentValues) { currentValues.associateBy { it.assetId } }
-    val goalBuckets = remember(assets, categories, currentValues) {
+    val goalBuckets = remember(assets, categories, currentValues, monthlyExpenses) {
         GoalTagHelper.calculateGoalBuckets(
             assets = assets,
             categories = categories,
             currentValues = currentValues,
-            monthlyExpenseBaseline = 50000.0
+            monthlyExpenseBaseline = monthlyExpenses
         )
     }
-    val perfReport = remember(assets, categories, currentValues) {
-        UnifiedFinancialEngine.calculatePerformanceReport(
-            categories = categories,
-            assets = assets,
-            currentValues = currentValues,
-            historicalPoints = emptyList(),
-            portfolioXirrPercent = null
-        )
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // 1. LTCG Tax-Free Harvesting Banner (₹1.25L Annual Exemption Tracker)
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color.White,
-            border = BorderStroke(1.dp, Color(0xFFDCFCE7)),
-            shadowElevation = 1.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { onNavigateToReports() }
-                .testTag("card_dashboard_ltcg_harvesting")
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFECFDF5),
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Verified,
-                                    contentDescription = null,
-                                    tint = Color(0xFF059669),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = "LTCG TAX HARVESTING & GAIN REALIZATION",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF059669)
-                            )
-                            Text(
-                                text = "₹1.25L/yr tax-free equity LTCG window & STCG vs LTCG split",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                                color = HighDensityTextSecondary
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = Color(0xFF059669),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFFF0FDF4), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("Tax-Free Harvestable", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = HighDensityTextSecondary)
-                        Text(
-                            text = CurrencyFormatter.formatInrCompact(perfReport.harvestableTaxFreeLtcgNow),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF047857)
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Eligible LTCG (>1Y)", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = HighDensityTextSecondary)
-                        Text(
-                            text = CurrencyFormatter.formatInrCompact(perfReport.eligibleEquityLtcgGain),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = HighDensityTextPrimary
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Realized Gain", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = HighDensityTextSecondary)
-                        Text(
-                            text = CurrencyFormatter.formatInrCompact(perfReport.realizedGain),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2563EB)
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. Goal-Based Financial Buckets Summary
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (goalBuckets.isNotEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -3309,142 +2519,3 @@ private fun DashboardMoneyLentReminderSection(
         }
     }
 }
-
-@Composable
-private fun DashboardReportsInsightsShortcutCard(
-    summary: PortfolioSummary?,
-    expenseSummary: ExpenseSummary?,
-    loanSummary: LoanPortfolioSummary,
-    onNavigateToReports: () -> Unit
-) {
-    val isMasked by FinancialPrivacyManager.isPrivacyMasked.collectAsStateWithLifecycle()
-    val nwDelta = summary?.growth?.diffAmount ?: 0.0
-    val marketDelta = summary?.marketOrganicGain ?: 0.0
-    val runwayMonths = expenseSummary?.runwayMonths
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFCCFBF1)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onNavigateToReports() }
-            .testTag("card_dashboard_reports_insights_shortcut")
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFCCFBF1)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Insights,
-                            contentDescription = null,
-                            tint = Color(0xFF0F766E),
-                            modifier = Modifier.padding(6.dp).size(18.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "Reports, Analytics & Insights",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = HighDensityTextPrimary
-                        )
-                        Text(
-                            text = "Wealth • Portfolio (XIRR/TWRR) • Cash Flow • Debt • Runway • Tax • PDF/CSV",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = HighDensityTextSecondary
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF0F172A)
-                ) {
-                    Text(
-                        text = "Open Hub →",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = Teal400,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Compact live insight pill row with Fact / Calculation / Estimate badges
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFF8FAFC),
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("NW Attribution", style = MaterialTheme.typography.labelSmall, color = Slate500, fontSize = 9.sp)
-                            Text("CALCULATION", style = MaterialTheme.typography.labelSmall, color = Color(0xFF15803D), fontWeight = FontWeight.ExtraBold, fontSize = 8.sp)
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isMasked) "••••••" else "${if (nwDelta >= 0) "+" else ""}${CurrencyFormatter.formatInrCompact(nwDelta)} (Mkt ${CurrencyFormatter.formatInrCompact(marketDelta)})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Slate900,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFF8FAFC),
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Liquidity & Debt", style = MaterialTheme.typography.labelSmall, color = Slate500, fontSize = 9.sp)
-                            Text("FACT / CALC", style = MaterialTheme.typography.labelSmall, color = Color(0xFF0369A1), fontWeight = FontWeight.ExtraBold, fontSize = 8.sp)
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val runwayStr = runwayMonths?.let { String.format(java.util.Locale.US, "%.1fM Runway", it) } ?: "Runway Active"
-                        val debtStr = if (loanSummary.totalOutstanding > 0) "Debt ${CurrencyFormatter.formatInrCompact(loanSummary.totalOutstanding)}" else "0 Loans"
-                        Text(
-                            text = if (isMasked) "••••••" else "$runwayStr • $debtStr",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Slate900,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-
-

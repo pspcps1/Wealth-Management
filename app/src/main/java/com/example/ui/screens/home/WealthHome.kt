@@ -41,7 +41,7 @@ fun WealthHome(
     val person = household.people.find { it.id == selection }
     var profiles by rememberSaveable { mutableStateOf(false) }
     var importing by rememberSaveable { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tab by vm.reviewTab.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     val review = data
     Column(Modifier.fillMaxSize().background(paper).statusBarsPadding().widthIn(max = 940.dp),
@@ -49,7 +49,7 @@ fun WealthHome(
         Row(Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(shape).clickable { profiles = true }.padding(6.dp)) {
-                Hint("Wealth overview")
+                Hint("Monthly review")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(person?.name ?: "Household", color = ink, fontWeight = FontWeight.Bold, fontSize = 21.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
@@ -85,7 +85,7 @@ fun WealthHome(
             tabs.forEachIndexed { index, title ->
                 Box(Modifier.weight(if (index == 3) .7f else 1f).clip(RoundedCornerShape(12.dp))
                     .background(if (index == tab) mint else Color.Transparent)
-                    .clickable { tab = index }.heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
+                    .clickable { vm.reviewTab.value = index }.heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
                     Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = if (index == tab) green else muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
@@ -104,18 +104,18 @@ fun WealthHome(
                                 OutlinedButton(entry, Modifier.fillMaxWidth()) { Text("Add a holding") }
                             }
                         } else {
-                            item { ReviewHighlights(review, entry) { tab = it } }
+                            item { ReviewHighlights(review, entry) { vm.reviewTab.value = it } }
                             item { Allocation(review, household, person == null) }
                         }
                         item {
                             Panel("Salary & tax") {
                                 Hint("Review a payslip, automate credits and compare both tax regimes for each family member.")
-                                Action("Open tax planner") { tab = 3 }
+                                Action("Open tax planner") { vm.reviewTab.value = 3 }
                             }
                         }
                         item {
-                            Panel("Household reports") {
-                                Hint("Explore expenses, loans, goals and retirement across all profiles.")
+                            Panel("Detailed reports") {
+                                Hint("Explore expenses, loans, goals and retirement for this selection.")
                                 Action("View detailed reports", click = reports)
                                 OutlinedButton(detailed, Modifier.fillMaxWidth()) { Text("Portfolio analysis & goals") }
                             }
@@ -130,9 +130,9 @@ fun WealthHome(
     }
     if (profiles) Profiles(household.people, selection, vm) { profiles = false }
     if (importing) InvestmentImportDialog(portfolio, onDismiss = { importing = false }, onApplied = { owner, month ->
-        vm.owner.value = owner
+        vm.owner.value = owner.ifBlank { null }
         vm.month.value = YearMonth.parse(month)
-        tab = 0
+        vm.reviewTab.value = 0
     })
     if (picking) {
         var input by remember { mutableStateOf(vm.month.value.toString()) }
@@ -145,7 +145,7 @@ fun WealthHome(
 }
 
 @Composable
-private fun Profiles(people: List<Investor>, selected: String?, vm: WealthViewModel, close: () -> Unit) {
+internal fun Profiles(people: List<Investor>, selected: String?, vm: WealthViewModel, close: () -> Unit) {
     var editing by remember { mutableStateOf<Investor?>(null) }
     var name by remember { mutableStateOf("") }
     Sheet("Investment profiles", close) {
@@ -167,7 +167,7 @@ private fun Profiles(people: List<Investor>, selected: String?, vm: WealthViewMo
             vm.save(Investor(editing?.id ?: UUID.randomUUID().toString(), name.trim()))
             close()
         }
-        Hint("Profiles share this device. Move an investment and its history from Returns. Household loans and expenses remain shared.")
+        Hint("Profiles share this device. Move an investment and its history from Returns. In Household, new entries default to ${people.find { it.id == "self" }?.name ?: "Me"} unless you select a different owner.")
     }
 }
 

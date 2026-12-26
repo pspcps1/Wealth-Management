@@ -17,7 +17,7 @@ data class UserProfile(
     val email: String = "",
     val tagline: String = "Wealth Builder",
     val profileImagePath: String? = null,
-    val targetNetWorth: Double = 5000000.0,
+    val targetNetWorth: Double = 0.0,
     val colorIndex: Int = 0,
     val dateOfBirth: String = "" // YYYY-MM-DD
 ) {
@@ -26,7 +26,7 @@ data class UserProfile(
             val parts = name.trim().split("\\s+".toRegex()).filter { it.isNotBlank() }
             return when {
                 parts.isEmpty() -> "W"
-                parts.size == 1 -> parts[0].take(2).uppercase()
+                parts.size == 1 -> parts[0].take(1).uppercase()
                 else -> "${parts[0].first().uppercaseChar()}${parts[1].first().uppercaseChar()}"
             }
         }
@@ -70,7 +70,7 @@ class UserProfileRepository(private val context: Context) {
         val email = prefs.getString("profile_email", "") ?: ""
         val tagline = prefs.getString("profile_tagline", "Wealth & Portfolio Builder") ?: "Wealth & Portfolio Builder"
         val imagePath = prefs.getString("profile_image_path", null)
-        val targetNetWorth = prefs.getFloat("profile_target_net_worth", 5000000f).toDouble()
+        val targetNetWorth = prefs.getFloat("profile_target_net_worth", 0f).toDouble()
         val colorIndex = prefs.getInt("profile_color_index", 0)
         val dateOfBirth = prefs.getString("profile_dob", "") ?: ""
 

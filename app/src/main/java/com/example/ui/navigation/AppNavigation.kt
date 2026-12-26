@@ -77,7 +77,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed class Screen(val route: String, val title: String, val selectedIcon: ImageVector, val unselectedIcon: ImageVector) {
-    object Dashboard : Screen("dashboard", "Home", Icons.Filled.Dashboard, Icons.Outlined.Dashboard)
+    object Review : Screen("review", "Review", Icons.Filled.Insights, Icons.Outlined.Insights)
+    object Dashboard : Screen("dashboard", "Dashboard", Icons.Filled.Dashboard, Icons.Outlined.Dashboard)
     object Portfolio : Screen("portfolio", "Holdings", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet)
     object MonthlyUpdate : Screen("monthly_update", "Entry", Icons.Filled.EditCalendar, Icons.Outlined.EditCalendar)
     object Expenses : Screen("expenses", "Expenses", Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong)
@@ -101,6 +102,13 @@ val primaryBottomNavScreens = listOf(
     Screen.Portfolio,
     Screen.MonthlyUpdate,
     Screen.Expenses,
+    Screen.Reports,
+    Screen.CreditCards,
+    Screen.CashbackRefund,
+    Screen.MoneyLent,
+    Screen.Loans,
+    Screen.Insurance,
+    Screen.Review,
     Screen.More
 )
 
@@ -126,19 +134,28 @@ fun MainAppContainer() {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    // ViewModels scoped to application
-    val dashboardViewModel: DashboardViewModel = viewModel()
-    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel()
-    val portfolioViewModel: PortfolioViewModel = viewModel()
-    val expensesViewModel: ExpensesViewModel = viewModel()
-    val reportsViewModel: ReportsViewModel = viewModel()
+    val wealth: WealthViewModel = viewModel()
+    val owner by wealth.owner.collectAsStateWithLifecycle()
+    val month by wealth.month.collectAsStateWithLifecycle()
+    val family by wealth.family.collectAsStateWithLifecycle()
+    val person = family.people.find { it.id == owner }
+    val application = context.applicationContext as android.app.Application
+    var profilePicker by remember { mutableStateOf(false) }
+    if (profilePicker) Profiles(family.people, owner, wealth) { profilePicker = false }
+
+    // Capture the owner for every write, including work that finishes after a switch.
+    val dashboardViewModel: DashboardViewModel = viewModel(key = "Dashboard:$owner") { DashboardViewModel(application, owner) }
+    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel(key = "MonthlyUpdate:$owner") { MonthlyUpdateViewModel(application, owner) }
+    val portfolioViewModel: PortfolioViewModel = viewModel(key = "Portfolio:$owner") { PortfolioViewModel(application, owner) }
+    val expensesViewModel: ExpensesViewModel = viewModel(key = "Expenses:$owner") { ExpensesViewModel(application, owner) }
+    val reportsViewModel: ReportsViewModel = viewModel(key = "Reports:$owner") { ReportsViewModel(application, owner) }
     val categoriesViewModel: CategoriesViewModel = viewModel()
     val settingsViewModel: SettingsViewModel = viewModel()
-    val recurringViewModel: RecurringCashFlowViewModel = viewModel()
-    val loansViewModel: LoansViewModel = viewModel()
-    val insuranceViewModel: InsuranceViewModel = viewModel()
-    val creditCardsViewModel: CreditCardsViewModel = viewModel()
-    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel()
+    val recurringViewModel: RecurringCashFlowViewModel = viewModel(key = "RecurringCashFlow:$owner") { RecurringCashFlowViewModel(application, owner) }
+    val loansViewModel: LoansViewModel = viewModel(key = "Loans:$owner") { LoansViewModel(application, owner) }
+    val insuranceViewModel: InsuranceViewModel = viewModel(key = "Insurance:$owner") { InsuranceViewModel(application, owner) }
+    val creditCardsViewModel: CreditCardsViewModel = viewModel(key = "CreditCards:$owner") { CreditCardsViewModel(application, owner) }
+    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel(key = "CashbackRefund:$owner") { CashbackRefundViewModel(application, owner) }
     val coroutineScope = rememberCoroutineScope()
 
     // Daily Auto-Backup: Prompt user on first run & trigger background daily backup
@@ -197,11 +214,6 @@ fun MainAppContainer() {
 
     val isMainTab = currentRoute in primaryBottomNavScreens.map { it.route }
 
-    val wealth: WealthViewModel = viewModel()
-    val owner by wealth.owner.collectAsStateWithLifecycle()
-    val month by wealth.month.collectAsStateWithLifecycle()
-    val family by wealth.family.collectAsStateWithLifecycle()
-    val person = family.people.find { it.id == owner }
     LifecycleResumeEffect(Unit) {
         wealth.resume()
         onPauseOrDispose { }
@@ -210,55 +222,172 @@ fun MainAppContainer() {
         portfolioViewModel.scopeTo(owner, month.toString())
         monthlyUpdateViewModel.scopeTo(owner, month.toString())
     }
-    LaunchedEffect(currentRoute, month) {
+    LaunchedEffect(currentRoute, month, owner) {
         when (currentRoute) {
+            Screen.RecurringFlows.route -> recurringViewModel.loadData()
             Screen.Expenses.route -> expensesViewModel.selectSnapshot(month.toString())
-            "analysis" -> dashboardViewModel.selectSnapshot(month.toString())
+            Screen.Dashboard.route -> dashboardViewModel.selectSnapshot(month.toString())
             Screen.Reports.route -> reportsViewModel.setPeriodB(month.toString())
+        }
+    }
+
+    val navScrollState = rememberScrollState()
+    val selectedIndex = primaryBottomNavScreens.indexOfFirst { screen ->
+        if (screen == Screen.More) {
+            currentRoute in listOf(
+                Screen.More.route,
+                Screen.Calculators.route,
+                Screen.RecurringFlows.route,
+                Screen.Categories.route,
+                Screen.Settings.route
+            )
+        } else {
+            currentRoute == screen.route
+        }
+    }
+
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex >= 0) {
+            val density = context.resources.displayMetrics.density
+            val itemWidthPx = (72 * density).toInt()
+            val targetScroll = (selectedIndex * itemWidthPx - (120 * density).toInt()).coerceAtLeast(0)
+            navScrollState.animateScrollTo(targetScroll)
         }
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+        topBar = {
+            if ((isMainTab && currentRoute != Screen.Review.route) || currentRoute == Screen.RecurringFlows.route) {
+                Surface(color = Color(0xFFE9F6F2)) {
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 44.dp)
+                        .clickable { profilePicker = true }.testTag("switch_profile")
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.People, null, tint = Color(0xFF086D62), modifier = Modifier.size(19.dp))
+                        Text(person?.name ?: "Household", Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                            color = Color(0xFF10443E), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (owner == null) "All profiles" else "Switch profile", color = Color(0xFF086D62), fontSize = 13.sp)
+                        Icon(Icons.Default.ExpandMore, "Switch profile", tint = Color(0xFF086D62))
+                    }
+                }
+            }
+        },
         bottomBar = {
-            if (isMainTab || currentRoute == "analysis") {
-                NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
-                    primaryBottomNavScreens.forEach { screen ->
-                        val selected = currentRoute == screen.route
-                        NavigationBarItem(
-                            selected = selected,
-                            modifier = Modifier.testTag("nav_item_${screen.route}"),
-                            icon = { Icon(if (selected) screen.selectedIcon else screen.unselectedIcon, screen.title) },
-                            label = { Text(screen.title, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            colors = NavigationBarItemDefaults.colors(indicatorColor = mint, selectedIconColor = green, selectedTextColor = green),
-                            onClick = {
-                                if (!selected) navController.navigate(screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
+            if (isMainTab) {
+                Surface(
+                    color = Color.White,
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .height(66.dp)
+                            .horizontalScroll(navScrollState)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        primaryBottomNavScreens.forEach { screen ->
+                            val isSelected = when (screen) {
+                                Screen.More -> currentRoute in listOf(
+                                    Screen.More.route,
+                                    Screen.Calculators.route,
+                                    Screen.RecurringFlows.route,
+                                    Screen.Categories.route,
+                                    Screen.Settings.route
+                                )
+                                else -> currentRoute == screen.route
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(min = 66.dp)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (currentRoute != screen.route) {
+                                            navController.navigate(screen.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("nav_item_${screen.route}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isSelected) HighDensityPrimaryContainer else Color.Transparent)
+                                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSelected) screen.selectedIcon else screen.unselectedIcon,
+                                            contentDescription = screen.title,
+                                            tint = if (isSelected) HighDensityPrimary else Color(0xFF64748B),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = screen.title,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.5.sp,
+                                            letterSpacing = (-0.1).sp
+                                        ),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) HighDensityPrimary else Color(0xFF64748B),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
-                        )
+                        }
                     }
                 }
             }
         }
     ) { innerPadding ->
+        key(owner) {
         NavHost(
             navController = navController,
             startDestination = Screen.Dashboard.route,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding).consumeWindowInsets(innerPadding)
         ) {
-            composable(Screen.Dashboard.route) {
+            composable(Screen.Review.route) {
                 WealthHome(wealth, portfolioViewModel,
                     entry = { navController.navigate(Screen.MonthlyUpdate.route) },
                     reports = { navController.navigate(Screen.Reports.route) },
-                    detailed = { navController.navigate("analysis") })
+                    detailed = { navController.popBackStack(Screen.Dashboard.route, false) })
             }
-            composable("analysis") {
+            composable(Screen.Dashboard.route) {
+                var importing by remember { mutableStateOf(false) }
+                if (importing) com.example.ui.screens.portfolio.InvestmentImportDialog(
+                    portfolioViewModel, { importing = false }) { id, date ->
+                    wealth.owner.value = id.ifBlank { null }
+                    wealth.month.value = java.time.YearMonth.parse(date)
+                    dashboardViewModel.selectSnapshot(date)
+                }
                 DashboardScreen(
+                    householdDebt = family.debts,
+                    onImport = { importing = true },
+                    onReview = { navController.navigate(Screen.Review.route) { launchSingleTop = true } },
+                    onSelectMonth = { wealth.month.value = java.time.YearMonth.parse(it) },
                     viewModel = dashboardViewModel,
                     onNavigateToMonthlyUpdate = {
                         navController.navigate(Screen.MonthlyUpdate.route) {
@@ -277,11 +406,6 @@ fun MainAppContainer() {
                     },
                     onNavigateToRecurring = {
                         navController.navigate(Screen.RecurringFlows.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCalculators = {
-                        navController.navigate(Screen.Calculators.route) {
                             launchSingleTop = true
                         }
                     },
@@ -305,11 +429,6 @@ fun MainAppContainer() {
                             launchSingleTop = true
                         }
                     },
-                    onNavigateToCreditCards = {
-                        navController.navigate(Screen.CreditCards.route) {
-                            launchSingleTop = true
-                        }
-                    },
                     onNavigateToReports = {
                         navController.navigate(Screen.Reports.route) {
                             launchSingleTop = true
@@ -322,7 +441,7 @@ fun MainAppContainer() {
                 PortfolioScreen(
                     viewModel = portfolioViewModel,
                     profileName = person?.name ?: "Household",
-                    onImported = { id, date -> wealth.owner.value = id; wealth.month.value = java.time.YearMonth.parse(date) },
+                    onImported = { id, date -> wealth.owner.value = id.ifBlank { null }; wealth.month.value = java.time.YearMonth.parse(date) },
                     onNavigateToMonthlyUpdate = {
                         navController.navigate(Screen.MonthlyUpdate.route) {
                             launchSingleTop = true
@@ -359,61 +478,15 @@ fun MainAppContainer() {
             composable(Screen.More.route) {
                 MoreScreen(
                     settingsViewModel = settingsViewModel,
-                    onNavigateToCalculators = {
-                        navController.navigate(Screen.Calculators.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToRecurring = {
-                        navController.navigate(Screen.RecurringFlows.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToLoans = {
-                        navController.navigate(Screen.Loans.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToInsurance = {
-                        navController.navigate(Screen.Insurance.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToReports = {
-                        navController.navigate(Screen.Reports.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCategories = {
-                        navController.navigate(Screen.Categories.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToSettings = {
-                        navController.navigate(Screen.Settings.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCreditCards = {
-                        navController.navigate(Screen.CreditCards.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToCashbackRefund = {
-                        navController.navigate(Screen.CashbackRefund.route) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onNavigateToMoneyLent = {
-                        navController.navigate(Screen.MoneyLent.route) {
-                            launchSingleTop = true
-                        }
-                    },
                     portfolioViewModel = portfolioViewModel,
-                    onNavigateToPortfolio = {
-                        navController.navigate(Screen.Portfolio.route) {
-                            launchSingleTop = true
-                        }
+                    onNavigateToCalculators = { navController.navigate(Screen.Calculators.route) },
+                    onNavigateToRecurring = { navController.navigate(Screen.RecurringFlows.route) },
+                    onNavigateToCategories = { navController.navigate(Screen.Categories.route) },
+                    onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                    onImported = { id, date ->
+                        wealth.owner.value = id.ifBlank { null }
+                        wealth.month.value = java.time.YearMonth.parse(date)
+                        navController.navigate(Screen.Portfolio.route)
                     }
                 )
             }
@@ -469,6 +542,7 @@ fun MainAppContainer() {
             composable(Screen.Reports.route) {
                 ReportsScreen(
                     viewModel = reportsViewModel,
+                    profileName = person?.name ?: "Household",
                     onNavigateBack = {
                         if (!navController.popBackStack()) {
                             navController.navigate(Screen.More.route)
@@ -532,5 +606,6 @@ fun MainAppContainer() {
                 )
             }
         }
+    }
     }
 }

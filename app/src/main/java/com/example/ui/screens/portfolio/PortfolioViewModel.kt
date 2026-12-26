@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.collectLatest
 import com.example.domain.finance.AssetXirrSummary
 import com.example.domain.finance.XirrEngine
+import com.example.domain.finance.ReviewLedger
+import com.example.domain.finance.Performance
 import com.example.util.InvestmentImportResult
 import com.example.util.ParsedInvestmentStatement
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +40,7 @@ data class AssetWithHolding(
     val gainLossAmount: Double = currentValue - investedAmount,
     val returnPercentage: Double? = if (investedAmount > 0) ((currentValue - investedAmount) / investedAmount) * 100.0 else null,
     val growthPercentage: Double? = null,
+    val performance: Performance? = null,
     val xirrSummary: AssetXirrSummary? = null
 )
 
@@ -57,12 +60,12 @@ data class PortfolioUiState(
     val totalReturnPercentage: Double? = null
 )
 
-class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
+class PortfolioViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db)
 
-    var ownerId: String? = null
+    var ownerId: String? = scopeOwner
         private set
     val people = db.portfolioDao().investors().stateIn(viewModelScope, SharingStarted.Eagerly, listOf(Investor()))
     fun scopeTo(owner: String?, month: String) {
@@ -123,19 +126,26 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         } else emptyMap()
 
         val catMap = categories.associateBy { it.id }
-        val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
+        val history = repository.getAllAssetValuesList()
+        val allValuesByAsset = history.groupBy { it.assetId }
         val activeSnap = sortedSnapshots.firstOrNull { it.id == snapshotId } ?: sortedSnapshots.lastOrNull()
         val asOfDate = activeSnap?.let {
             minOf(java.time.YearMonth.parse(it.id).atEndOfMonth(), java.time.LocalDate.now()).toString()
         } ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-        val receipts = db.portfolioDao().receipts().groupBy { it.assetId }
+        val payments = db.portfolioDao().receipts()
+        val receipts = payments.groupBy { it.assetId }
+        val performance = snapshotId.takeIf { it.isNotEmpty() }?.let {
+            ReviewLedger(assets, history, categories, payments).month(java.time.YearMonth.parse(it))
+                .rows.associateBy { row -> row.asset.id }
+        }.orEmpty()
         val holdings = assets.filter { (ownerId == null || it.ownerId == ownerId) && it.status == "ACTIVE" }.mapNotNull { asset ->
             // Ledger rule: An asset only exists in snapshotId if its start month <= snapshotId
             val assetStartMonth = if (asset.investmentDate.length >= 7) {
                 asset.investmentDate.take(7)
             } else {
-                SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date(asset.createdAt))
+                allValuesByAsset[asset.id]?.minOfOrNull { it.snapshotId }
+                    ?: SimpleDateFormat("yyyy-MM", Locale.US).format(Date(asset.createdAt))
             }
             if (snapshotId.isNotEmpty() && assetStartMonth > snapshotId) {
                 // Asset was created in a future month; do not include in historical snapshot
@@ -170,7 +180,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 ?: histVals.filter { it.snapshotId < snapshotId }.maxByOrNull { it.snapshotId }?.value
                 ?: 0.0
 
-            val growthPct = if (prevVal > 0) ((curVal - prevVal) / prevVal) * 100.0 else null
+            val performanceRow = performance[asset.id]
 
             val xirrSummary = XirrEngine.calculateAssetXirr(
                 asset = asset,
@@ -191,7 +201,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 investedAmount = effectiveInvested,
                 gainLossAmount = curVal - effectiveInvested,
                 returnPercentage = if (effectiveInvested > 0) ((curVal - effectiveInvested) / effectiveInvested) * 100.0 else null,
-                growthPercentage = growthPct,
+                performance = performanceRow,
+                growthPercentage = performanceRow?.percent,
                 xirrSummary = xirrSummary
             )
         }
@@ -252,7 +263,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveAsset(asset: AssetEntity) {
         viewModelScope.launch {
             if (asset.id == 0L) {
-                repository.saveAsset(asset)
+                repository.saveAsset(asset.copy(ownerId = scopeOwner ?: asset.ownerId))
             } else {
                 repository.updateAsset(asset)
             }
@@ -273,14 +284,15 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun importJsonSnapshot(jsonString: String) {
+    fun importJsonSnapshot(jsonString: String, applied: (String) -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val result = com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString)
+            val result = com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString, scopeOwner)
             android.widget.Toast.makeText(getApplication<Application>(), result.message, android.widget.Toast.LENGTH_LONG).show()
             val assets = repository.getAllAssetsList()
             val categories = repository.getAllCategoriesList()
             val snapshots = repository.getAllSnapshotsList()
+            if (result.success) applied(result.snapshotId)
             val activeSnapId = result.snapshotId.ifEmpty { _uiState.value.selectedSnapshotId }
             _uiState.update { it.copy(selectedSnapshotId = activeSnapId) }
             refreshHoldings(activeSnapId, assets, categories, snapshots)

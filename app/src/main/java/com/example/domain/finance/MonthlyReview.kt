@@ -18,7 +18,8 @@ fun AssetMonthlyValueEntity.capital(previous: AssetMonthlyValueEntity?, principa
 
 data class Performance(
     val asset: AssetEntity, val closing: Double, val opening: Double?, val capital: Capital,
-    val gross: Double, val cost: Double, val stale: Boolean, val cash: Boolean
+    val gross: Double, val cost: Double, val stale: Boolean, val cash: Boolean,
+    val carried: Boolean = stale
 ) {
     val gain = if (opening == null || stale || cash) null else (closing - opening - capital.net + gross).paise()
     val percent = if (gain == null || opening == null || opening <= 0.0) null else gain / opening * 100
@@ -52,15 +53,16 @@ class ReviewLedger(
         val rows = assets.mapNotNull { asset ->
             val records = history[asset.id].orEmpty()
             val value = records.lastOrNull { it.snapshotId <= key } ?: return@mapNotNull null
-            if (asset.status != "ACTIVE" && (period >= YearMonth.now() || value.snapshotId != key)) return@mapNotNull null
+            if (asset.status != "ACTIVE" && (value.value == 0.0 || value.snapshotId != key)) return@mapNotNull null
             val previous = records.lastOrNull { it.snapshotId == period.minusMonths(1).toString() }
             val payouts = byAsset[asset.id].orEmpty()
             val flow = value.capital(previous, payouts.sumOf { it.principal })
             val cash = groups[asset.categoryId] in setOf("CASH", "BENEFIT") || asset.categoryId == "money_lent"
-            val stale = value.snapshotId != key || value.notes.startsWith("Auto-copied from ") ||
+            val carried = value.snapshotId != key || value.notes.startsWith("Auto-copied from ")
+            val stale = carried ||
                 previous?.notes?.startsWith("Auto-copied from ") == true
             val closing = if (asset.categoryId == "money_lent") value.investedAmount else value.value
-            Performance(asset, closing, previous?.value, flow, payouts.sumOf { it.gross }, value.investedAmount, stale, cash)
+            Performance(asset, closing, previous?.value, flow, payouts.sumOf { it.gross }, value.investedAmount, stale, cash, carried)
         }
         return MonthlyReview(period, rows, received)
     }

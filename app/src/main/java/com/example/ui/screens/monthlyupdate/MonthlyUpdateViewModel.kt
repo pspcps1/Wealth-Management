@@ -52,10 +52,10 @@ data class MonthlyUpdateUiState(
     val saveSuccessMessage: String? = null
 )
 
-class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(application) {
+class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
-    private val repository = PortfolioRepository(db)
+    private val repository = PortfolioRepository(db, scopeOwner)
 
     private val _uiState = MutableStateFlow(MonthlyUpdateUiState())
     val uiState: StateFlow<MonthlyUpdateUiState> = _uiState.asStateFlow()
@@ -64,7 +64,7 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
         loadData()
     }
 
-    private var ownerId: String? = null
+    private var ownerId: String? = scopeOwner
     fun scopeTo(owner: String?, month: String) {
         ownerId = owner
         selectSnapshot(month)
@@ -137,17 +137,18 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
     ) {
         // Ledger rule: An asset only belongs to a snapshot if its investment/creation month <= snapshotId
         val activeOwner = ownerId
+        val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
         val eligibleAssets = assets.filter { activeOwner == null || it.ownerId == activeOwner }.filter { asset ->
             val startMonth = if (asset.investmentDate.length >= 7) {
                 asset.investmentDate.take(7)
             } else {
-                SimpleDateFormat("yyyy-MM", Locale.getDefault()).format(Date(asset.createdAt))
+                allValuesByAsset[asset.id]?.minOfOrNull { it.snapshotId }
+                    ?: SimpleDateFormat("yyyy-MM", Locale.US).format(Date(asset.createdAt))
             }
             snapshotId.isEmpty() || startMonth <= snapshotId
         }
 
         val currentValues = repository.getValuesBySnapshotList(snapshotId).associateBy { it.assetId }
-        val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
         
         // Find previous snapshot
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
@@ -528,7 +529,7 @@ class MonthlyUpdateViewModel(application: Application) : AndroidViewModel(applic
     fun importJsonSnapshot(jsonString: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val result = com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString)
+            val result = com.example.util.SnapshotImporter.importSnapshotJson(PortfolioRepository(db), jsonString, scopeOwner)
             val snapshots = repository.getAllSnapshotsList()
             val snapId = if (result.snapshotId.isNotEmpty()) result.snapshotId else _uiState.value.selectedSnapshotId
             _uiState.update {

@@ -34,7 +34,16 @@ interface PortfolioDao {
     fun investors(): Flow<List<Investor>>
 
     @Query("UPDATE assets SET ownerId = :ownerId WHERE id = :assetId")
-    suspend fun assign(assetId: Long, ownerId: String)
+    suspend fun assignAsset(assetId: Long, ownerId: String)
+
+    @Query("UPDATE recurring_cash_flows SET ownerId = :ownerId WHERE assetId = :assetId")
+    suspend fun assignFlows(assetId: Long, ownerId: String)
+
+    @Transaction
+    suspend fun assign(assetId: Long, ownerId: String) {
+        assignAsset(assetId, ownerId)
+        assignFlows(assetId, ownerId)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveSlip(slip: SalarySlip)

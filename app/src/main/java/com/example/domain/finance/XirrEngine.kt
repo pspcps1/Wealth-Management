@@ -31,6 +31,13 @@ object XirrEngine {
             minOf(YearMonth.parse(it).atEndOfMonth(), LocalDate.now()).toString()
         } ?: LocalDate.now().toString()
 
+        // The statement date is a valuation date, not a purchase date.
+        if (asset.investmentDate.isBlank()) {
+            val cost = historicalValues.filter { it.snapshotId <= currentEvalDate.take(7) }
+                .maxByOrNull { it.snapshotId }?.investedAmount ?: asset.initialInvestedAmount
+            return AssetXirrSummary(null, false, totalInvested = cost, currentValue = currentValue,
+                absoluteGain = currentValue - cost, message = "Add the purchase date to calculate XIRR.")
+        }
         // Determine effective start date
         val firstSnapshotWithValue = sortedSnapshots.firstOrNull { snap ->
             val v = valuesBySnapshot[snap.id]
@@ -121,6 +128,7 @@ object XirrEngine {
         assetXirrSummaries: List<AssetXirrSummary>,
         asOfDate: String
     ): Double? {
+        if (assetXirrSummaries.any { it.cashFlows.isEmpty() }) return null
         val combinedFlows = mutableListOf<CashFlowItem>()
         assetXirrSummaries.forEach { summary ->
             // Take all outflows and intermediate flows (everything except terminal value)

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.example.data.local.dao.CreditCardDao
 import com.example.data.local.entity.CreditCardEntity
 import com.example.data.local.entity.CreditCardStatementEntity
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.Locale
@@ -23,15 +24,24 @@ data class CreditCardPortfolioSummary(
 
 class CreditCardRepository(
     private val creditCardDao: CreditCardDao,
-    private val context: Context
+    private val context: Context,
+    private val ownerId: String? = null
 ) {
     private val prefs: SharedPreferences by lazy {
         context.getSharedPreferences("credit_card_passwords_vault", Context.MODE_PRIVATE)
     }
 
-    val allCards: Flow<List<CreditCardEntity>> = creditCardDao.getAllCards()
-    val activeCards: Flow<List<CreditCardEntity>> = creditCardDao.getActiveCards()
+    val allCards: Flow<List<CreditCardEntity>> = creditCardDao.getAllCards().map { rows ->
+        rows.filter { ownerId == null || it.ownerId == ownerId }
+    }
+    val activeCards: Flow<List<CreditCardEntity>> = creditCardDao.getActiveCards().map { rows ->
+        rows.filter { ownerId == null || it.ownerId == ownerId }
+    }
     val allStatements: Flow<List<CreditCardStatementEntity>> = creditCardDao.getAllStatements()
+        .combine(allCards) { statements, cards ->
+            val visible = cards.map { it.id }.toSet()
+            statements.filter { it.cardId in visible }
+        }
 
     val cardSummary: Flow<CreditCardPortfolioSummary> = allCards.map { cards ->
         val active = cards.filter { it.isActive }
@@ -66,13 +76,15 @@ class CreditCardRepository(
 
     suspend fun saveCard(card: CreditCardEntity): Long {
         return if (card.id == 0L) {
-            val insertedId = creditCardDao.insertCard(card)
+            val insertedId = creditCardDao.insertCard(card.copy(ownerId = ownerId ?: card.ownerId))
             if (card.savedPassword.isNotBlank()) {
                 savePasswordForBank(card.bankName, card.savedPassword)
             }
             insertedId
         } else {
-            creditCardDao.updateCard(card)
+            val existing = requireNotNull(creditCardDao.getCardById(card.id))
+            require(ownerId == null || existing.ownerId == ownerId)
+            creditCardDao.updateCard(card.copy(ownerId = existing.ownerId))
             if (card.savedPassword.isNotBlank()) {
                 savePasswordForBank(card.bankName, card.savedPassword)
             }
@@ -155,14 +167,14 @@ class CreditCardRepository(
     }
 
     fun getSavedPasswordForBank(bankName: String): String? {
-        val key = normalizeBankKey(bankName)
+        val key = (ownerId?.takeUnless { it == "self" }?.let { "$it/" } ?: "") + normalizeBankKey(bankName)
         val saved = prefs.getString("pwd_bank_$key", null)
         return if (!saved.isNullOrBlank()) saved else null
     }
 
     fun savePasswordForBank(bankName: String, password: String) {
         if (password.isBlank()) return
-        val key = normalizeBankKey(bankName)
+        val key = (ownerId?.takeUnless { it == "self" }?.let { "$it/" } ?: "") + normalizeBankKey(bankName)
         prefs.edit().putString("pwd_bank_$key", password.trim()).apply()
     }
 
@@ -170,6 +182,8 @@ class CreditCardRepository(
         return bankName.lowercase(Locale.ROOT)
             .replace("[^a-z0-9]".toRegex(), "")
     }
+
+    fun forOwner(id: String?) = CreditCardRepository(creditCardDao, context, id)
 
     companion object {
         @Volatile

@@ -47,7 +47,7 @@ fun GoalsFireReportSectionContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "FIRE STATUS & SCENARIO PROJECTIONS",
+                            text = "RETIREMENT PROJECTION",
                             style = MaterialTheme.typography.labelSmall,
                             color = Teal400,
                             fontWeight = FontWeight.Bold
@@ -254,7 +254,7 @@ fun ProtectionReportSectionContent(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Life Cover Adequacy (vs 10x Annual Income Rule): ${String.format(Locale.US, "%.0f%%", prot.lifeCoverAdequacyPercent)} • Cash/Surrender Value in Net Worth: ₹0 (Pure risk protection excluded from Net Worth)",
+                    text = if (prot.recommendedLifeCover <= 0) "Add recurring salary to compare cover with annual pay." else "Life Cover Adequacy (vs 10x Annual Income Rule): ${String.format(Locale.US, "%.0f%%", prot.lifeCoverAdequacyPercent)} • Cash/Surrender Value in Net Worth: ₹0 (Pure risk protection excluded from Net Worth)",
                     style = MaterialTheme.typography.bodySmall,
                     color = Slate300,
                     fontSize = 11.sp
@@ -351,7 +351,7 @@ fun TaxComplianceReportSectionContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "TAX & COMPLIANCE (${tax.taxYearLabel})",
+                        text = "EQUITY SALE SCENARIO (${tax.taxYearLabel})",
                         style = MaterialTheme.typography.labelSmall,
                         color = Teal400,
                         fontWeight = FontWeight.Bold
@@ -360,7 +360,7 @@ fun TaxComplianceReportSectionContent(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Rule Engine: ${tax.taxRuleVersion}",
+                    text = "${tax.taxRuleVersion}. Assumes a sale with the full exemption available per person. Excludes losses, other gains, cess and surcharge. Use Review → Tax for salary and income.",
                     style = MaterialTheme.typography.labelSmall,
                     color = Slate300,
                     fontSize = 10.sp
@@ -379,17 +379,8 @@ fun TaxComplianceReportSectionContent(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    Column {
-                        Text("Est. Post-Tax XIRR", style = MaterialTheme.typography.labelSmall, color = Slate400)
-                        Text(
-                            text = tax.estimatedPostTaxReturnXirr?.let { String.format(Locale.US, "%.2f%%", it) } ?: "N/A",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Emerald400,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Est. Tax Liability", style = MaterialTheme.typography.labelSmall, color = Slate400)
+                        Text("Illustrative equity tax", style = MaterialTheme.typography.labelSmall, color = Slate400)
                         Text(
                             text = FinancialPrivacyManager.formatInrCompact(tax.totalEstimatedTaxLiability, isPrivacyMasked),
                             style = MaterialTheme.typography.titleMedium,
@@ -409,14 +400,14 @@ fun TaxComplianceReportSectionContent(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Annual ₹1.25 Lakh Equity LTCG Tax-Harvesting Meter",
+                    text = "Long-term gains within the annual exemption",
                     style = MaterialTheme.typography.titleSmall,
                     color = Color(0xFF14532D),
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Harvestable Tax-Free Equity Gain Now: ${FinancialPrivacyManager.formatInr(tax.harvestableTaxFreeLtcg, isPrivacyMasked)} • Potential 12.5% Tax Saved: ${FinancialPrivacyManager.formatInr(tax.potentialTaxSavedByHarvesting, isPrivacyMasked)}",
+                    text = "${FinancialPrivacyManager.formatInr(tax.harvestableTaxFreeLtcg, isPrivacyMasked)} · Potential reduction at 12.5% ${FinancialPrivacyManager.formatInr(tax.potentialTaxSavedByHarvesting, isPrivacyMasked)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF166534),
                     fontWeight = FontWeight.SemiBold
@@ -459,7 +450,7 @@ fun TaxComplianceReportSectionContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Unrealized: ${FinancialPrivacyManager.formatInrCompact(b.unrealizedGain, isPrivacyMasked)} | Realized: ${FinancialPrivacyManager.formatInrCompact(b.realizedGain, isPrivacyMasked)}",
+                                text = "Unrealized: ${FinancialPrivacyManager.formatInrCompact(b.unrealizedGain, isPrivacyMasked)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Slate700
                             )

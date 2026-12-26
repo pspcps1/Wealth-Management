@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
         CreditCardStatementEntity::class,
         CashbackRefundEntity::class
     ],
-    version = 9,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -168,6 +168,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE salary_slips ADD COLUMN professionalTax REAL")
+                db.execSQL("ALTER TABLE salary_slips ADD COLUMN takeHome REAL")
+                db.execSQL("ALTER TABLE salary_slips ADD COLUMN meal REAL")
+            }
+        }
+
+        internal val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                listOf("expenses", "loans", "credit_cards", "insurance_policies", "cashback_refunds",
+                    "recurring_cash_flows").forEach { table ->
+                    db.execSQL("ALTER TABLE $table ADD COLUMN ownerId TEXT NOT NULL DEFAULT 'self'")
+                }
+                db.execSQL("""UPDATE recurring_cash_flows SET ownerId =
+                    COALESCE((SELECT ownerId FROM assets WHERE assets.id = recurring_cash_flows.assetId), 'self')""")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -175,7 +194,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "wealth_portfolio_tracker.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                 INSTANCE = instance

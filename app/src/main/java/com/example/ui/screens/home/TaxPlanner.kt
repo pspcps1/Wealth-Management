@@ -70,6 +70,7 @@ internal fun LazyListScope.taxReport(
                 val month = YearMonth.of(year, 4).plusMonths(offset.toLong() - 1)
                 month >= YearMonth.now() && slips.none { it.month == month.toString() }
             }
+            val missing = 12 - remaining - slips.size
             val rows = listOf(
                 "Gross annual salary" to money(totals.salary),
                 "Recorded taxable payouts" to money(totals.grossIncome),
@@ -91,7 +92,8 @@ internal fun LazyListScope.taxReport(
                 Hint(if (selected.balance < 0) "Estimated excess paid" else "Estimated tax remaining")
                 Text(money(kotlin.math.abs(selected.balance)), color = ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 if (remaining > 0 && selected.balance > 0)
-                    Hint("Set aside ${money(selected.balance / remaining)} for each of $remaining remaining pay months before future TDS.", green)
+                    Hint("Before further TDS, ${money(selected.balance / remaining)} per remaining pay month ($remaining months).")
+                if (missing > 0) Hint("$missing earlier months have no payslip. Add their TDS or enter it once under other tax paid. Missing credits can overstate the balance.", coral)
                 val diff = totals.oldRegime.tax - totals.newRegime.tax
                 if (kotlin.math.abs(diff) >= 1.0)
                     Hint("${if (diff > 0) "New" else "Old"} regime saves about ${money(kotlin.math.abs(diff))} on these inputs.", green)
@@ -101,6 +103,7 @@ internal fun LazyListScope.taxReport(
                 Hint(if (plan.annualSalary > 0) "Using your annual salary override."
                     else if (slips.isEmpty()) "No salary recorded. Add a payslip or enter expected annual salary."
                     else "Salary uses the average of ${slips.size} saved months × 12. Override for bonuses or job changes.")
+                if (!modern) Metric("Professional tax paid", money(totals.professionalTax))
                 Hint("Recorded PF ${money(totals.employeePf)}. Old regime 80C room ${money((150000 - totals.employeePf - plan.extra80C).coerceAtLeast(0.0))}.")
                 Action("Edit annual declarations") { declarations = true }
                 SaveReport(fy, if (modern) "New regime" else "Old regime", rows)
@@ -121,6 +124,9 @@ internal fun LazyListScope.taxReport(
             Metric("Gross pay", precise(slip.gross))
             Metric("TDS", precise(slip.tds))
             Metric("Employee PF", precise(slip.employeePf))
+            slip.professionalTax?.let { Metric("Professional tax", precise(it)) }
+            slip.meal?.let { Metric("Meal benefit", precise(it)) }
+            slip.takeHome?.let { Metric("Net pay", precise(it), green) }
             TextButton({ edit = true }) { Text("Review payslip") }
         }
         if (edit) SlipEditor(slip, person, household, data, vm, { edit = false })
@@ -161,6 +167,9 @@ private fun SlipEditor(
     var gross by remember { mutableStateOf(original?.gross?.input().orEmpty()) }
     var tds by remember { mutableStateOf(original?.tds?.input().orEmpty()) }
     var pf by remember { mutableStateOf(original?.employeePf?.input().orEmpty()) }
+    var professional by remember { mutableStateOf(original?.professionalTax?.input().orEmpty()) }
+    var net by remember { mutableStateOf(original?.takeHome?.input().orEmpty()) }
+    var meal by remember { mutableStateOf(original?.meal?.input().orEmpty()) }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -176,6 +185,9 @@ private fun SlipEditor(
                 gross = result.gross?.input().orEmpty()
                 tds = result.tds?.input().orEmpty()
                 pf = result.pf?.input().orEmpty()
+                professional = result.professionalTax?.input().orEmpty()
+                net = result.takeHome?.input().orEmpty()
+                meal = result.meal?.input().orEmpty()
                 message = if (result.gross == null) "Gross pay was unclear. Check the month and complete the missing fields."
                     else "Check every amount against the monthly column of your payslip."
             } catch (_: Exception) {
@@ -203,23 +215,39 @@ private fun SlipEditor(
         Amount("Monthly gross salary (₹)", gross) { gross = it }
         Amount("Monthly income tax / TDS (₹)", tds) { tds = it }
         Amount("Employee PF only (₹)", pf) { pf = it }
+        Amount("Professional tax paid (₹)", professional) { professional = it }
+        Amount("Net pay to bank (₹)", net) { net = it }
+        Amount("Meal benefit (₹)", meal) { meal = it }
+        draft?.deductions?.let { deductions ->
+            Metric("Total deductions on slip", precise(deductions))
+            if (net.isNotBlank() && kotlin.math.abs((gross.amount() ?: 0.0) - deductions - (net.amount() ?: 0.0)) > .01)
+                Hint("Gross less deductions differs from net pay. Check the Actual column.", coral)
+        }
+        Hint("Net pay and meal benefit are used for credits. They are not added to gross salary.")
         val existing = family.slips.any { it.ownerId == person.id && it.month == month }
         if (existing) Hint("Saving replaces this person's payslip for $month.")
         Hint("Blank PF and TDS count as zero. Include all employers for the month.")
         val pay = gross.amount()
         val tax = tds.amount()
         val epf = pf.amount()
+        if (month.period()?.let { it > YearMonth.now() } == true) Hint("Select a completed or current pay month.", coral)
         val valid = !busy && month.period()?.let { it <= YearMonth.now() } == true &&
-            pay != null && pay > 0 && tax != null && epf != null && tax + epf <= pay
+            pay != null && pay > 0 && tax != null && epf != null && professional.amount() != null &&
+            tax + epf + professional.amount()!! <= pay && net.amount()?.let { it <= pay } == true &&
+            meal.amount() != null
+        fun reviewedSlip() = SalarySlip(person.id, month, pay!!, tax!!, epf!!,
+                professional.amount()?.takeIf { professional.isNotBlank() },
+                net.amount()?.takeIf { net.isNotBlank() }, meal.amount()?.takeIf { meal.isNotBlank() })
         fun save() {
-            vm.save(SalarySlip(person.id, month, pay!!, tax!!, epf!!))
+            vm.save(reviewedSlip())
             vm.month.value = month.period()!!
         }
         Action(if (existing) "Update payslip" else "Save payslip", valid) { save(); close() }
         if (original == null) {
             OutlinedButton({
-                vm.save(SalarySlip(person.id, month, pay!!, tax!!, epf!!))
-                draft = draft?.copy(pf = epf) ?: SlipDraft(month, pay, tax, epf, null, null)
+                val slip = reviewedSlip()
+                vm.save(slip)
+                draft = SlipDraft(month, pay, tax, epf, slip.takeHome, slip.meal)
                 setup = true
             }, Modifier.fillMaxWidth(), enabled = valid) { Text("Save & set up auto credits") }
         } else {
@@ -239,11 +267,11 @@ private fun CreditEditor(
     val kinds = CreditKind.values()
     val prior = kinds.map { kind -> family.rules.find { it.notes == kind.key(person.id) && it.endMonth == null && it.isActive } }
     val amounts = remember { kinds.mapIndexed { i, kind ->
-        (prior[i]?.monthlyAmount ?: when (kind) {
+        (when (kind) {
             CreditKind.SALARY -> draft?.takeHome
             CreditKind.MEAL -> draft?.meal
             CreditKind.PF -> draft?.pf
-        })?.input().orEmpty()
+        } ?: prior[i]?.monthlyAmount)?.input().orEmpty()
     }.toMutableStateList() }
     val targets = remember { prior.map { it?.assetId }.toMutableStateList() }
     Sheet("Monthly credits · ${person.name}", close) {

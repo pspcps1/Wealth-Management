@@ -42,7 +42,6 @@ fun PortfolioScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var showImportDialog by remember { mutableStateOf(false) }
     var showInvestmentImportDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var transferFromAssetId by remember { mutableStateOf<Long?>(null) }
@@ -93,7 +92,7 @@ fun PortfolioScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Asset Portfolio",
+                            text = "$profileName · Holdings",
                             style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                             fontWeight = FontWeight.ExtraBold,
                             color = HighDensityTextPrimary,
@@ -101,7 +100,7 @@ fun PortfolioScreen(
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "$profileName · ${state.selectedSnapshotId} · ${state.assetsWithHoldings.size} holdings",
+                            text = "${state.selectedSnapshotId} · ${state.assetsWithHoldings.size} holdings",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary,
                             maxLines = 1,
@@ -127,11 +126,11 @@ fun PortfolioScreen(
                             ),
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.height(38.dp).testTag("btn_monthly_entry_portfolio")
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_monthly_entry_portfolio")
                         ) {
                             Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Monthly Entry", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("Entry", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -244,18 +243,21 @@ fun PortfolioScreen(
                                     horizontalAlignment = Alignment.End
                                 ) {
                                     Text(
-                                        text = "Total Gain / P&L",
+                                        text = "Gain / loss",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         color = Color.White.copy(alpha = 0.72f)
                                     )
                                     val isGain = state.totalGainLoss >= 0
                                     Text(
-                                        text = "${CurrencyFormatter.formatInr(state.totalGainLoss, showSign = true)} (${CurrencyFormatter.formatGrowthPercentage(state.totalReturnPercentage)})",
+                                        text = CurrencyFormatter.formatInr(state.totalGainLoss, showSign = true),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = if (isGain) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
-                                        maxLines = 1
                                     )
+                                    state.totalReturnPercentage?.let {
+                                        Text(CurrencyFormatter.formatGrowthPercentage(it), color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                             }
                         }
@@ -271,7 +273,7 @@ fun PortfolioScreen(
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(38.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { showInvestmentImportDialog = true }
                                     .testTag("btn_import_statement_portfolio")
@@ -283,7 +285,7 @@ fun PortfolioScreen(
                                 ) {
                                     Icon(Icons.Default.FileDownload, contentDescription = "Import", tint = Color(0xFF5EEAD4), modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Import CSV/Excel", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                                    Text("Import", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
                                 }
                             }
 
@@ -293,7 +295,7 @@ fun PortfolioScreen(
                                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(38.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         transferFromAssetId = null
@@ -308,12 +310,20 @@ fun PortfolioScreen(
                                 ) {
                                     Icon(Icons.Default.SwapHoriz, contentDescription = "Transfer", tint = Color(0xFF93C5FD), modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Transfer Asset", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                                    Text("Transfer", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            item {
+                val insights = remember(filteredHoldings) {
+                    com.example.domain.finance.InvestmentInsights(filteredHoldings.mapNotNull { it.performance }.filterNot { it.cash })
+                }
+                com.example.ui.components.InvestmentComparison(insights, state.selectedSnapshotId,
+                    onNavigateToMonthlyUpdate, compact = true)
             }
 
             // Search Input Field
@@ -936,17 +946,6 @@ fun PortfolioScreen(
     }
 
     // JSON Import Dialog
-    if (showImportDialog) {
-        com.example.ui.components.SnapshotImportDialog(
-            onDismiss = { showImportDialog = false },
-            onImportConfirmed = { json ->
-                showImportDialog = false
-                viewModel.importJsonSnapshot(json)
-            }
-        )
-    }
-
-    // Broker Statement (Excel / CSV) Import Dialog
     if (showInvestmentImportDialog) {
         InvestmentImportDialog(viewModel, { showInvestmentImportDialog = false }, onImported)
     }

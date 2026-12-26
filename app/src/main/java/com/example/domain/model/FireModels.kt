@@ -7,8 +7,8 @@ data class FireSettings(
     val inflationRate: Double = 6.0,       // Default 6% as requested
     val currentAge: Int = 28,
     val targetFireAge: Int = 45,
-    val monthlyExpenses: Double = 50000.0,
-    val monthlyInvestment: Double = 50000.0,
+    val monthlyExpenses: Double = 0.0,
+    val monthlyInvestment: Double = 0.0,
     val swrRate: Double = 3.5,            // Safe Withdrawal Rate (3.5% = ~28.5x rule)
     val annualStepUpRate: Double = 8.0     // Annual SIP increase %
 )
@@ -76,7 +76,7 @@ object FireCalculator {
             minOf(100.0, (currentNetWorth / targetFireCorpus) * 100.0)
         } else 0.0
 
-        val isFireAchieved = currentNetWorth >= targetFireCorpus
+        val isFireAchieved = targetFireCorpus > 0 && currentNetWorth >= targetFireCorpus
 
         // Fisher equation for Real Return: (1 + r) / (1 + i) - 1
         val nominalR = settings.expectedReturnRate / 100.0
@@ -90,7 +90,7 @@ object FireCalculator {
             targetFireCorpus / Math.pow(1.0 + realReturn, yearsToRetire.toDouble())
         } else targetFireCorpus
 
-        val isCoastFireAchieved = currentNetWorth >= coastFireCorpus
+        val isCoastFireAchieved = coastFireCorpus > 0 && currentNetWorth >= coastFireCorpus
 
         // Calculate time to FIRE via monthly compounding simulation
         var months = 0

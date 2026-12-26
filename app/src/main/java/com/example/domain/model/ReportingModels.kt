@@ -71,7 +71,9 @@ data class NetWorthTrendPoint(
     val totalAssets: Double,
     val totalLiabilities: Double,
     val trueNetWorth: Double,
-    val investedCapital: Double
+    val investedCapital: Double,
+    val liquidCash: Double = 0.0,
+    val nearCash: Double = 0.0
 )
 
 data class HoldingPerformanceItem(
@@ -105,10 +107,7 @@ data class PortfolioDeepDiveReport(
     val currencyAllocations: List<AllocationDimensionSlice> = emptyList(),
     val topContributors: List<HoldingPerformanceItem> = emptyList(),
     val topDetractors: List<HoldingPerformanceItem> = emptyList(),
-    val allHoldingsPerformance: List<HoldingPerformanceItem> = emptyList(),
-    val benchmarkName: String = "Nifty 50 TRI (12.0% p.a. Benchmark)",
-    val benchmarkAnnualReturnPercent: Double = 12.0,
-    val alphaVsBenchmarkPercent: Double? = null
+    val allHoldingsPerformance: List<HoldingPerformanceItem> = emptyList()
 )
 
 data class TargetAllocationBucket(
@@ -148,7 +147,13 @@ data class PlannedVsActualCashFlowItem(
 
 data class CashFlowDeepDiveReport(
     val waterfall: MonthlyCashFlowWaterfall = MonthlyCashFlowWaterfall(),
-    val internalTransfersVolume: Double = 0.0,
+    val grossReceipts: Double = 0.0,
+    val withholding: Double = 0.0,
+    val principalReturned: Double = 0.0,
+    val salaryRecorded: Double? = null,
+    val recordedExpenses: Double = 0.0,
+    val scheduledInterest: Double = 0.0,
+    val receiptCount: Int = 0,
     val plannedInflows: Double = 0.0,
     val actualInflows: Double = 0.0,
     val plannedInvestments: Double = 0.0,
@@ -275,6 +280,7 @@ data class CustomAdhocFilteredReport(
 
 data class ComprehensiveAnalyticsPack(
     val activeSnapshotLabel: String = "",
+    val hasOpeningBalance: Boolean = false,
     val comparisonSnapshotLabel: String = "",
     val timeGranularity: ReportTimeGranularity = ReportTimeGranularity.MONTHLY,
     val netWorthReport: NetWorthReport = NetWorthReport(),
@@ -289,5 +295,6 @@ data class ComprehensiveAnalyticsPack(
     val protectionReport: ProtectionReport = ProtectionReport(),
     val taxReport: TaxComplianceReport = TaxComplianceReport(),
     val customReport: CustomAdhocFilteredReport = CustomAdhocFilteredReport(),
-    val insights: List<FinancialInsightCardModel> = emptyList()
+    val insights: List<FinancialInsightCardModel> = emptyList(),
+    val investmentHistory: List<HistoricalDataPoint> = emptyList()
 )

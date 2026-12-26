@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,7 +34,7 @@ data class ReportsUiState(
     val categories: List<CategoryEntity> = emptyList(),
     val assets: List<AssetEntity> = emptyList(),
     val selectedView: PortfolioViewEntity? = null,
-    val activeCategory: ReportCategoryTab = ReportCategoryTab.WEALTH,
+    val activeCategory: ReportCategoryTab = ReportCategoryTab.INSIGHTS,
     val timeGranularity: ReportTimeGranularity = ReportTimeGranularity.MONTHLY,
     val periodAId: String = "",
     val periodBId: String = "",
@@ -48,14 +49,14 @@ data class ReportsUiState(
     val analyticsPack: ComprehensiveAnalyticsPack? = null
 )
 
-class ReportsViewModel(application: Application) : AndroidViewModel(application) {
+class ReportsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
-    private val repository = PortfolioRepository(db)
+    private val repository = PortfolioRepository(db, scopeOwner)
     private val fireSettingsRepository = FireSettingsRepository(application)
-    private val loanRepository = LoanRepository.getInstance(application)
-    private val insuranceRepository = InsuranceRepository.getInstance(application)
-    private val cashbackRepository = CashbackRefundRepository.getInstance(application)
+    private val loanRepository = LoanRepository.getInstance(application).forOwner(scopeOwner)
+    private val insuranceRepository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
+    private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
     private val rebalanceTargetsRepository = RebalanceTargetsRepository(application)
 
     private val _uiState = MutableStateFlow(
@@ -102,7 +103,8 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
                 }
             ) { mainPair, extraPair ->
                 Triple(mainPair.first, mainPair.second, extraPair)
-            }.collect { (core, ledger, extras) ->
+            }.combine(db.portfolioDao().observeReceipts()) { data, _ -> data }
+                .combine(db.portfolioDao().slips()) { data, _ -> data }.collect { (core, ledger, extras) ->
                 val snapshots = core.a
                 val views = core.b
                 val categories = core.c
@@ -300,10 +302,10 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
                 val allAssets = repository.getAllAssetsList()
                 val allValues = repository.getAllAssetValuesList()
                 val allRecurring = repository.getAllRecurringCashFlowsList()
-                val allLoans = db.loanDao().getAllLoansList()
-                val allCards = db.creditCardDao().getAllCardsList()
-                val allInsurance = db.insuranceDao().getAllPoliciesList()
-                val allCashback = db.cashbackRefundDao().getAllItemsList()
+                val allLoans = db.loanDao().getAllLoansList().filter { scopeOwner == null || it.ownerId == scopeOwner }
+                val allCards = db.creditCardDao().getAllCardsList().filter { scopeOwner == null || it.ownerId == scopeOwner }
+                val allInsurance = db.insuranceDao().getAllPoliciesList().filter { scopeOwner == null || it.ownerId == scopeOwner }
+                val allCashback = db.cashbackRefundDao().getAllItemsList().filter { scopeOwner == null || it.ownerId == scopeOwner }
                 val expenseBreakdowns = repository.getExpenseCategoryBreakdown(
                     snapshotId = pB,
                     range = ExpenseComparisonRange.ONE_MONTH
@@ -329,6 +331,8 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
                 val valuesBySnap = allValues.groupBy { it.snapshotId }
 
                 val pack = ReportingAnalyticsEngine.buildComprehensivePack(
+                    receipts = db.portfolioDao().receipts().filter { r -> allAssets.any { it.id == r.assetId } },
+                    salarySlips = db.portfolioDao().slips().first().filter { scopeOwner == null || it.ownerId == scopeOwner },
                     snapshots = allSnapshots,
                     allValuesBySnapshot = valuesBySnap,
                     categories = allCategories,

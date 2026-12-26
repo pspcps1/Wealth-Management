@@ -11,7 +11,8 @@ import java.util.Locale
 
 data class SlipDraft(
     val month: String?, val gross: Double?, val tds: Double?, val pf: Double?,
-    val takeHome: Double?, val meal: Double?
+    val takeHome: Double?, val meal: Double?, val deductions: Double? = null,
+    val professionalTax: Double? = null
 )
 
 object PaySlipReader {
@@ -29,14 +30,19 @@ object PaySlipReader {
 
     fun parse(text: String): SlipDraft {
         val lines = text.lowercase(Locale.ENGLISH).lines().map { it.replace(Regex("""\s+"""), " ") }
+        val fullAndActual = lines.any { Regex("""\bfull\s+actual\b""").containsMatchIn(it) }
         // Match the first amount next to a recognised label. Ignore annual/YTD and employer fields.
-        fun amount(labels: String): Double? {
-            val field = Regex("""\b(?:$labels)(?=\s|[:=₹-]|$)(?: \(?(?:monthly|rs\.?|inr|₹)\)?)?\s*[:=-]?\s*(?:₹|rs\.?|inr)?\s*([0-9][\d,]*(?:\.\d{1,2})?)(?![\d.])""")
+        fun amount(labels: String, earnings: Boolean = false): Double? {
+            val field = Regex("""\b(?:$labels)(?=\s|[:=₹-]|$)(?: \(?(?:monthly|rs\.?|inr|₹)\)?)?\s*[:=-]?\s*(?:₹|rs\.?|inr\.?)?\s*([0-9][\d,]*(?:\.\d{1,2})?)(?![\d.])""")
             return lines.filterNot { "ytd" in it || "year to date" in it || "annual" in it }
                 .mapNotNull { line ->
                     val match = field.find(line) ?: return@mapNotNull null
                     if (line.take(match.range.first).trimEnd().endsWith("employer")) return@mapNotNull null
-                    match.groupValues[1].replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() }
+                    val actual = if (earnings && fullAndActual) {
+                        Regex("""^\s+([0-9][\d,]*(?:\.\d{1,2})?)(?![\d.])""")
+                            .find(line.substring(match.range.last + 1))?.groupValues?.get(1)
+                    } else null
+                    (actual ?: match.groupValues[1]).replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() }
                 }.distinct().singleOrNull()
         }
         val header = lines.filter { "month" in it || "pay period" in it || "slip" in it || "salary for" in it }.joinToString(" ")
@@ -48,9 +54,11 @@ object PaySlipReader {
                 }?.value
                 if (m != null && m in 1..12) YearMonth.of(it.groupValues[2].toInt(), m).toString() else null
             }.distinct().singleOrNull()
-        return SlipDraft(match, amount("gross (?:salary|pay|earnings|income)|total earnings|gross"),
+        return SlipDraft(match, amount("gross (?:salary|pay|earnings|income)|total earnings|gross", earnings = true),
             amount("income tax(?: \\(tds\\))?|tds(?: on salary)?|tax deducted"),
             amount("(?:employee |ee )?(?:pf|epf|provident fund)(?: contribution)?"),
-            amount("net pay(?:able)?|net salary|take home(?: pay)?"), amount("meal (?:card|allowance|coupon|voucher)|food coupon"))
+            amount("""net pay(?:able)?(?: for the month)?(?: \( ?total earnings ?- ?total deductions\))?|net salary|take home(?: pay)?"""),
+            amount("meal (?:card|allowance|coupon|voucher)|food coupon", earnings = true),
+            amount("total deductions"), amount("""prof(?:essional)?\.? tax|professional tax|pt"""))
     }
 }

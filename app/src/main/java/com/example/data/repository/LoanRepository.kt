@@ -9,10 +9,16 @@ import com.example.domain.model.LoanPortfolioSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-class LoanRepository(private val loanDao: LoanDao) {
+class LoanRepository(private val loanDao: LoanDao,
+    private val ownerId: String? = null
+) {
 
-    val allLoans: Flow<List<LoanEntity>> = loanDao.getAllLoans()
-    val activeLoans: Flow<List<LoanEntity>> = loanDao.getActiveLoans()
+    val allLoans: Flow<List<LoanEntity>> = loanDao.getAllLoans().map { rows ->
+        rows.filter { ownerId == null || it.ownerId == ownerId }
+    }
+    val activeLoans: Flow<List<LoanEntity>> = loanDao.getActiveLoans().map { rows ->
+        rows.filter { ownerId == null || it.ownerId == ownerId }
+    }
 
     val loanSummary: Flow<LoanPortfolioSummary> = allLoans.map { loans ->
         val active = loans.filter { it.isActive }
@@ -51,9 +57,11 @@ class LoanRepository(private val loanDao: LoanDao) {
         val entityToSave = loan.copy(monthlyEmi = calculatedEmi)
 
         return if (loan.id == 0L) {
-            loanDao.insertLoan(entityToSave)
+            loanDao.insertLoan(entityToSave.copy(ownerId = ownerId ?: entityToSave.ownerId))
         } else {
-            loanDao.updateLoan(entityToSave)
+            val existing = requireNotNull(loanDao.getLoanById(entityToSave.id))
+            require(ownerId == null || existing.ownerId == ownerId)
+            loanDao.updateLoan(entityToSave.copy(ownerId = existing.ownerId))
             loan.id
         }
     }
@@ -71,6 +79,8 @@ class LoanRepository(private val loanDao: LoanDao) {
     suspend fun deleteLoan(id: Long) {
         loanDao.deleteLoanById(id)
     }
+
+    fun forOwner(id: String?) = LoanRepository(loanDao, id)
 
     companion object {
         @Volatile

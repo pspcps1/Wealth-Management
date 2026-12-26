@@ -12,7 +12,7 @@ data class TaxEstimate(val taxable: Double, val tax: Double, val credits: Double
 data class AnnualTax(
     val salary: Double, val employeePf: Double, val grossIncome: Double,
     val salaryTds: Double, val incomeTds: Double, val months: Int,
-    val newRegime: TaxEstimate, val oldRegime: TaxEstimate
+    val newRegime: TaxEstimate, val oldRegime: TaxEstimate, val professionalTax: Double
 )
 
 /** Resident individuals, ordinary slab income only. FY 2025–26 and 2026–27. */
@@ -23,17 +23,18 @@ object SalaryTax {
         val recorded = receipts.filter { it.receivedDate.inFiscalYear(plan.year) }
         val salary = plan.annualSalary.takeIf { it > 0 } ?: (paid.sumOf { it.gross } * 12 / paid.size.coerceAtLeast(1))
         val employeePf = paid.sumOf { it.employeePf }
+        val professionalTax = paid.sumOf { it.professionalTax ?: 0.0 }
         val grossIncome = recorded.sumOf { it.gross }
         val tds = paid.sumOf { it.tds }
         val withheld = recorded.sumOf { it.tds }
         val taxPaid = tds + withheld + plan.otherTaxPaid
         val other = grossIncome + plan.otherIncome
         val newIncome = (salary - 75000).coerceAtLeast(0.0) + other
-        val oldIncome = (salary - plan.hra - 50000).coerceAtLeast(0.0) + other -
+        val oldIncome = (salary - plan.hra - professionalTax - 50000).coerceAtLeast(0.0) + other -
             (employeePf + plan.extra80C).coerceAtMost(150000.0) - plan.nps.coerceAtMost(50000.0) -
             plan.health.coerceAtMost(if (plan.age >= 60) 100000.0 else 75000.0) - plan.homeInterest.coerceAtMost(200000.0)
         return AnnualTax(salary, employeePf, grossIncome, tds, withheld, paid.size,
-            liability(newIncome, taxPaid, true, plan.age), liability(oldIncome, taxPaid, false, plan.age))
+            liability(newIncome, taxPaid, true, plan.age), liability(oldIncome, taxPaid, false, plan.age), professionalTax)
     }
 
     private fun liability(income: Double, credits: Double, modern: Boolean, age: Int): TaxEstimate {

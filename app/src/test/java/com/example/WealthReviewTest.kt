@@ -67,6 +67,27 @@ class WealthReviewTest {
         assertNull(PaySlipReader.parse("Gross salary 30000\nGross salary 60000").gross)
     }
 
+    @Test fun actualPayIsSeparateFromFullPayAndMealIsNotAddedTwice() {
+        val slip = PaySlipReader.parse("""
+            Payslip for the month of June 2026
+            Earnings Full Actual Deductions Actual
+            BASIC 100000 90000 PF 6000
+            HRA 30000 27000 PROF TAX 150
+            ALLOWANCE 10000 9000 INCOME TAX 7300
+            MEAL COUPON 3000 2700 MEAL DEDUCTION 2700
+            Total Earnings:INR. 143000 128700 Total Deductions:INR. 16150
+            Net Pay for the month ( Total Earnings - Total Deductions): 112550
+        """.trimIndent())
+        assertEquals(SlipDraft("2026-06",128700.0,7300.0,6000.0,112550.0,2700.0,16150.0,150.0), slip)
+        val saved = SalarySlip("self", slip.month!!, slip.gross!!, slip.tds!!, slip.pf!!,
+            slip.professionalTax, slip.takeHome, slip.meal)
+        val estimate = SalaryTax.calculate(TaxPlan("self",2026), listOf(saved), emptyList())
+        assertEquals(1544400.0, estimate.salary, .01)
+        assertEquals(1469400.0, estimate.newRegime.taxable,.01)
+        assertEquals(1488250.0, estimate.oldRegime.taxable,.01)
+        assertEquals(7300.0, estimate.newRegime.credits,.01)
+    }
+
     @Test fun salaryTaxHandlesRebateAndMarginalRelief() {
         fun tax(pay: Double) = SalaryTax.calculate(salary.copy(annualSalary = pay), emptyList(), emptyList())
         assertEquals(0.0, tax(1275000.0).newRegime.tax, .01)
@@ -122,6 +143,15 @@ class WealthReviewTest {
         planStatement(listOf(holding, holding.copy(currentValue = 11.0)), emptyList(), "self")
     }
 
+    @Test fun missingPurchaseDateDoesNotInventAnnualReturns() {
+        val x = XirrEngine.calculateAssetXirr(bond.copy(investmentDate = ""),
+            listOf(AssetMonthlyValueEntity(1, "2024-12", 1200.0, 1000.0)),
+            listOf(MonthlySnapshotEntity("2024-12", 2024, 12)), 1200.0, "2024-12")
+        assertNull(x.xirrPercentage)
+        assertNull(XirrEngine.calculateAggregatedXirr(listOf(x), "2024-12-31"))
+        assertEquals(200.0, x.absoluteGain, .01)
+    }
+
     @Test fun xirrIncludesDistributionsAndSimultaneousWithdrawals() {
         val asset = bond.copy(investmentDate = "2024-01-01", initialInvestedAmount = 1000.0)
         val value = AssetMonthlyValueEntity(1, "2024-12", 1050.0, 1000.0, contributions = 100.0, withdrawals = 100.0)
@@ -130,5 +160,41 @@ class WealthReviewTest {
             listOf(IncomeReceipt("x",1,"","2024-06-30","Interest",50.0,5.0,0.0)))
         assertEquals(100.0, x.absoluteGain, .01)
         assertEquals(x.xirrPercentage!!, XirrEngine.calculateAggregatedXirr(listOf(x), "2024-12-31")!!,.01)
+    }
+
+    @Test fun equityScenarioSharesOneAllowancePerPersonWithoutGuessingDates() {
+        val assets = (1L..4L).map { id ->
+            AssetEntity(id = id, categoryId = "indian_stocks", name = "Stock $id",
+                ownerId = if (id == 3L) "other" else "self",
+                investmentDate = if (id == 4L) "" else "2023-01-01")
+        }
+        val values = assets.map { AssetMonthlyValueEntity(it.id,"2025-12",200000.0,100000.0) }
+        val report = com.example.domain.engine.UnifiedFinancialEngine.calculatePerformanceReport(
+            emptyList(), assets, values, emptyList(), null)
+        assertEquals(300000.0, report.eligibleEquityLtcgGain,.01)
+        assertEquals(225000.0, report.harvestableTaxFreeLtcgNow,.01)
+        assertEquals(9375.0, report.estimatedTaxLiability,.01)
+        assertNull(report.xirrPercent)
+    }
+
+    @Test fun firstStatementCanRankByCostButCannotReportMonthlyReturns() {
+        val fund = AssetEntity(id = 2, categoryId = "mutual_funds", name = "Index")
+        val bank = AssetEntity(id = 3, categoryId = "bank_balance", name = "Bank")
+        val categories = listOf(CategoryEntity("bank_balance", "Bank", "CASH", "bank", "#000000"))
+        val rows = listOf(AssetMonthlyValueEntity(2, "2026-01", 980.0, 1000.0),
+            AssetMonthlyValueEntity(3, "2026-01", 2500.0, 1000.0),
+            AssetMonthlyValueEntity(2, "2026-02", 1500.0, 1500.0, contributions = 500.0))
+        val ledger = ReviewLedger(listOf(fund, bank), rows, categories, emptyList())
+        val first = ledger.month(jan).investments()
+        assertTrue(first.monthly.isEmpty())
+        assertEquals(-2.0, first.sinceCost.single().percent, .001)
+        assertEquals(1, first.missingDates)
+        val second = ledger.month(jan.plusMonths(1)).investments()
+        assertEquals(20.0, second.monthly.single().change, .01)
+        assertEquals(20.0 / 980 * 100, second.monthly.single().percent, .001)
+        assertEquals(0.0, second.sinceCost.single().change, .001)
+        val carried = ledger.month(jan.plusMonths(2)).investments()
+        assertEquals(1, carried.carried)
+        assertTrue(carried.sinceCost.isEmpty() && carried.monthly.isEmpty())
     }
 }

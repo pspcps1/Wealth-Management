@@ -14,6 +14,7 @@ import com.example.data.repository.PortfolioRepository
 import com.example.data.repository.UserProfile
 import com.example.data.repository.UserProfileRepository
 import com.example.domain.model.*
+import com.example.domain.finance.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +27,7 @@ import java.util.Locale
 
 data class DashboardUiState(
     val isLoading: Boolean = true,
+    val isHousehold: Boolean = true,
     val userProfile: UserProfile = UserProfile(),
     val fireSettings: FireSettings = FireSettings(),
     val fireForecast: FireForecastResult? = null,
@@ -37,9 +39,10 @@ data class DashboardUiState(
     val portfolioSummary: PortfolioSummary? = null,
     val categoryGrowths: List<CategoryGrowthItem> = emptyList(),
     val allocations: List<AllocationSlice> = emptyList(),
+    val monthReceipts: List<IncomeReceipt> = emptyList(),
+    val investments: InvestmentInsights = InvestmentInsights(emptyList()),
     val historicalPoints: List<HistoricalDataPoint> = emptyList(),
     val expenseSummary: ExpenseSummary? = null,
-    val multiRangeGrowths: Map<TimeRangeOption, GrowthMetric> = emptyMap(),
     val categories: List<CategoryEntity> = emptyList(),
     val assets: List<AssetEntity> = emptyList(),
     val currentValues: List<AssetMonthlyValueEntity> = emptyList(),
@@ -53,17 +56,17 @@ data class DashboardUiState(
     val selectedExpenseRange: ExpenseComparisonRange = ExpenseComparisonRange.ONE_MONTH
 )
 
-class DashboardViewModel(application: Application) : AndroidViewModel(application) {
+class DashboardViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
-    private val repository = PortfolioRepository(db)
+    private val repository = PortfolioRepository(db, scopeOwner)
     private val profileRepository = UserProfileRepository(application)
     private val fireSettingsRepository = FireSettingsRepository(application)
-    private val loanRepository = LoanRepository.getInstance(application)
-    private val insuranceRepository = InsuranceRepository.getInstance(application)
-    private val cashbackRepository = CashbackRefundRepository.getInstance(application)
+    private val loanRepository = LoanRepository.getInstance(application).forOwner(scopeOwner)
+    private val insuranceRepository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
+    private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
 
-    private val _uiState = MutableStateFlow(DashboardUiState())
+    private val _uiState = MutableStateFlow(DashboardUiState(isHousehold = scopeOwner == null))
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     init {
@@ -182,6 +185,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             ) { snapshots, views, categories, assets, flows ->
                 DashboardDataBundle(snapshots, views, categories, assets, flows)
             }.combine(db.portfolioDao().getAllValues()) { bundle, _ -> bundle }
+                .combine(db.portfolioDao().observeReceipts()) { bundle, _ -> bundle }
                 .combine(db.expenseDao().getAllExpenses()) { bundle, _ -> bundle }
                 .collect { bundle ->
                 val snapshots = bundle.snapshots
@@ -355,6 +359,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             } else {
                 AssetEntity(
+                    ownerId = scopeOwner ?: "self",
                     name = borrowerName.trim(),
                     categoryId = "money_lent",
                     notes = notes.trim(),
@@ -502,7 +507,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     allocations = emptyList(),
                     historicalPoints = emptyList(),
                     expenseSummary = null,
-                    multiRangeGrowths = emptyMap(),
                     recurringSummary = RecurringCashFlowSummary(),
                     currentValues = emptyList()
                 )
@@ -516,18 +520,17 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             val summary = repository.calculatePortfolioSummary(snapId, view, state.selectedTimeRange)
             val categories = repository.calculateCategoryGrowth(snapId, view, state.selectedTimeRange)
             val allocations = repository.calculateAssetAllocation(snapId, view)
-            val historical = repository.getHistoricalPoints(view)
+            val historical = repository.getHistoricalPoints(view).filter { it.snapshotId <= snapId }
             val expenseSum = repository.calculateExpenseSummary(snapId, state.selectedExpenseRange)
             val expenseBreakdowns = repository.getExpenseCategoryBreakdown(snapId, state.selectedExpenseRange)
             val recurringSum = repository.calculateRecurringSummary(snapId)
             val values = repository.getValuesBySnapshotList(snapId)
 
-            // Multi range metrics (1M, 3M, 6M, 12M, All)
-            val multiMetrics = mutableMapOf<TimeRangeOption, GrowthMetric>()
-            TimeRangeOption.values().forEach { range ->
-                val s = repository.calculatePortfolioSummary(snapId, view, range)
-                multiMetrics[range] = s.growth
-            }
+            val period = java.time.YearMonth.parse(snapId)
+            val receipts = db.portfolioDao().receipts()
+            val included = state.categories.filter { repository.isCategoryIncludedInView(it, view) }.map { it.id }.toSet()
+            val investmentIds = state.assets.filter { it.categoryId in included }.map { it.id }.toSet()
+            val review = ReviewLedger(state.assets, repository.getAllAssetValuesList(), state.categories, receipts).month(period)
 
             val forecast = FireCalculator.calculateForecast(state.fireSettings, summary.totalValue)
 
@@ -535,13 +538,14 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 it.copy(
                     isLoading = false,
                     portfolioSummary = summary,
+                    investments = review.investments(investmentIds),
+                    monthReceipts = review.receipts,
                     fireForecast = forecast,
                     categoryGrowths = categories,
                     allocations = allocations,
                     historicalPoints = historical,
                     expenseSummary = expenseSum,
                     expenseBreakdowns = expenseBreakdowns,
-                    multiRangeGrowths = multiMetrics,
                     recurringSummary = recurringSum,
                     currentValues = values
                 )

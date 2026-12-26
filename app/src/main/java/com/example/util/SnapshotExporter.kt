@@ -183,6 +183,7 @@ object SnapshotExporter {
         for (sip in sips.filterNot { it.notes.startsWith("Payroll/") }) {
             recurring.put(org.json.JSONObject().apply {
                 put("id", sip.id)
+                put("ownerId", sip.ownerId)
                 put("name", sip.name)
                 put("type", sip.type)
                 put("monthlyAmount", sip.monthlyAmount)

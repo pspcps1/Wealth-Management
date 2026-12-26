@@ -24,10 +24,10 @@ data class RecurringUiState(
     val selectedFilterType: String? = null // null for All
 )
 
-class RecurringCashFlowViewModel(application: Application) : AndroidViewModel(application) {
+class RecurringCashFlowViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
-    private val repository = PortfolioRepository(db)
+    private val repository = PortfolioRepository(db, scopeOwner)
 
     private val _uiState = MutableStateFlow(RecurringUiState())
     val uiState: StateFlow<RecurringUiState> = _uiState.asStateFlow()

@@ -95,7 +95,8 @@ data class ExpenseEntity(
     val amount: Double,
     val title: String,
     val dateMillis: Long = System.currentTimeMillis(),
-    val notes: String = ""
+    val notes: String = "",
+    val ownerId: String = "self"
 )
 
 @Entity(tableName = "portfolio_views")
@@ -124,7 +125,8 @@ data class RecurringCashFlowEntity(
     val frequency: String = "MONTHLY", // "MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUALLY"
     val installmentAmount: Double = 0.0, // actual installment or periodic payout amount (before monthly normalization)
     val interestRate: Double = 0.0, // interest rate % p.a.
-    val principalPayoutPercent: Double = 0.0 // amortizing % return of principal per period
+    val principalPayoutPercent: Double = 0.0,
+    val ownerId: String = "self"
 )
 
 @Entity(tableName = "loans")
@@ -144,7 +146,8 @@ data class LoanEntity(
     val emiDebitDay: Int = 5,
     val startDate: String = "",
     val notes: String = "",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val ownerId: String = "self"
 ) {
     val loanName: String get() = name
     val interestRate: Double get() = annualInterestRate
@@ -165,7 +168,8 @@ data class InsuranceEntity(
     val nomineeName: String = "",
     val insuredPerson: String = "",
     val notes: String = "",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val ownerId: String = "self"
 ) {
     val policyType: String get() = insuranceType
     val provider: String get() = providerName
@@ -193,7 +197,8 @@ data class CreditCardEntity(
     val cardNetwork: String = "VISA", // VISA, Mastercard, RuPay, Diners, Amex
     val colorHex: String = "#1E293B",
     val isActive: Boolean = true,
-    val notes: String = ""
+    val notes: String = "",
+    val ownerId: String = "self"
 )
 
 @Entity(
@@ -244,7 +249,8 @@ data class CashbackRefundEntity(
     val referenceNumber: String = "",    // ARN / Txn ID / Order Ref
     val category: String = "Shopping",   // Shopping, Travel, Dining, Groceries, Utility, Other
     val notes: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val ownerId: String = "self"
 )
 
 
@@ -270,7 +276,10 @@ data class SalarySlip(
     val month: String,
     val gross: Double,
     val tds: Double,
-    val employeePf: Double
+    val employeePf: Double,
+    val professionalTax: Double? = null,
+    val takeHome: Double? = null,
+    val meal: Double? = null
 )
 
 @Entity(tableName = "tax_plans", primaryKeys = ["ownerId", "year"])

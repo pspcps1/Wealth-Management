@@ -70,6 +70,30 @@ class LedgerIntegrationTest {
         assertTrue(updated.notes.contains("AUTO_SIP"))
     }
 
+    @Test fun importedSummaryMatchesActiveRowsEvenWhenHeaderIsStale() = runBlocking {
+        val json = """{"snapshotId":"2026-03","totalPortfolioValue":9999,
+            "holdings":[
+              {"categoryId":"bank_balance","name":"Bank","currentValue":100},
+              {"categoryId":"bonds","name":"Bond","investedAmount":200,"currentValue":220},
+              {"categoryId":"money_lent","name":"Settled","investedAmount":500,"currentValue":0,"status":"CLOSED"}],
+            "recurringSips":[{"name":"Paused","type":"SALARY","monthlyAmount":100,"isActive":false}]}"""
+        assertEquals(320.0, SnapshotImporter.parsePreview(json)!!.totalValue, .01)
+        repeat(2) { assertTrue(SnapshotImporter.importSnapshotJson(repo, json).success) }
+        val assets = repo.getAllAssetsList()
+        assertEquals(3, assets.size)
+        assertEquals(1, repo.getAllRecurringCashFlowsList().size)
+        val view = PortfolioViewEntity("all", "All", true, "*")
+        val summary = repo.calculatePortfolioSummary("2026-03", view, com.example.domain.model.TimeRangeOption.MOM)
+        val ledger = com.example.domain.finance.ReviewLedger(assets, repo.getValuesBySnapshotList("2026-03"),
+            repo.getAllCategoriesList(), emptyList())
+        val review = ledger.month(YearMonth.of(2026, 3))
+        assertEquals(320.0, summary.totalValue, .01)
+        assertEquals(300.0, summary.totalInvested, .01)
+        assertEquals(summary.totalValue, review.assets, .01)
+        assertEquals(2, review.rows.size)
+        assertEquals(0.0, repo.calculateRecurringSummary("2026-03").totalActiveSalary, .01)
+    }
+
     @Test fun invalidSnapshotIsAtomic() = runBlocking {
         val json = """{"snapshotId":"2026-03","holdings":[
             {"categoryId":"bonds","name":"Alpha","currentValue":1},
@@ -84,7 +108,7 @@ class LedgerIntegrationTest {
         val dao = db.portfolioDao()
         val person = Investor("mother", "Mother")
         dao.saveInvestor(person)
-        val slip = SalarySlip(person.id,"2026-05",50000.0,100.0,1000.0)
+        val slip = SalarySlip(person.id,"2026-05",50000.0,100.0,1000.0,150.0,47750.0,1000.0)
         val plan = TaxPlan(person.id, 2026, age = 61, otherIncome = 4000.0)
         dao.saveSlip(slip)
         dao.savePlan(plan)
@@ -102,5 +126,152 @@ class LedgerIntegrationTest {
         assertEquals(credit, dao.receipts().single())
         assertEquals(person.id, dao.getAllAssetsList().single().ownerId)
         assertEquals(10.0, dao.getAllAssetsList().single().tdsPercent,.001)
+    }
+
+    @Test fun comparisonsUseTheWholeIntervalAndDoNotAddPlannedSips() = runBlocking {
+        val view = PortfolioViewEntity("all", "All", true, "*")
+        val id = repo.saveAsset(AssetEntity(categoryId = "mutual_funds", name = "Fund"))
+        repo.saveRecurringCashFlow(RecurringCashFlowEntity(name = "Plan", type = "SIP", assetId = id,
+            monthlyAmount = 500.0, startMonth = "2026-01"))
+        listOf("2026-01", "2026-02", "2026-03").forEachIndexed { index, month ->
+            repo.saveSnapshot(MonthlySnapshotEntity(month, 2026, index + 1))
+        }
+        repo.saveAssetValue(AssetMonthlyValueEntity(id, "2026-01", 1000.0, 1000.0))
+        repo.saveAssetValue(AssetMonthlyValueEntity(id, "2026-02", 1600.0, 1500.0, contributions = 500.0))
+        repo.saveAssetValue(AssetMonthlyValueEntity(id, "2026-03", 1530.0, 1400.0, withdrawals = 100.0))
+        val result = repo.compareTwoPeriods("2026-01", "2026-03", view)
+        assertEquals(400.0, result.totalNetCapitalInflows, .001)
+        assertEquals(130.0, result.organicDiff, .001)
+        assertEquals(130.0, result.assetComparisons.single().organicDiff, .001)
+        assertEquals(130.0, result.categoryComparisons.single().organicDiff, .001)
+        assertEquals(-130.0, repo.compareTwoPeriods("2026-03", "2026-01", view).organicDiff, .001)
+    }
+
+    @Test fun migratedPayslipsKeepRecordedFigures() {
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("ALTER TABLE salary_slips RENAME TO placeholder")
+        sqlite.execSQL("""CREATE TABLE salary_slips (ownerId TEXT NOT NULL, month TEXT NOT NULL,
+            gross REAL NOT NULL, tds REAL NOT NULL, employeePf REAL NOT NULL, PRIMARY KEY(ownerId, month))""")
+        sqlite.execSQL("INSERT INTO salary_slips VALUES ('self','2026-09',100000,4000,5000)")
+        AppDatabase.MIGRATION_9_10.migrate(sqlite)
+        sqlite.query("SELECT * FROM salary_slips").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(4000.0, it.getDouble(it.getColumnIndexOrThrow("tds")), .01)
+            for (column in listOf("takeHome", "meal", "professionalTax"))
+                assertTrue(it.isNull(it.getColumnIndexOrThrow(column)))
+        }
+    }
+
+    @Test fun migrationRetainsExistingBalancesAndAssignsLinkedFlowsToTheInvestor() = runBlocking {
+        val assetId = repo.saveAsset(AssetEntity(name = "Test fund", categoryId = "mutual_funds", ownerId = "other"))
+        val sqlite = db.openHelper.writableDatabase
+        val tables = listOf("expenses", "loans", "credit_cards", "insurance_policies",
+            "cashback_refunds", "recurring_cash_flows")
+        for (table in tables) {
+            sqlite.execSQL("ALTER TABLE $table RENAME TO old_$table")
+            sqlite.execSQL("CREATE TABLE $table (assetId INTEGER, amount REAL NOT NULL)")
+            sqlite.execSQL("INSERT INTO $table VALUES (NULL, 125.50)")
+        }
+        sqlite.execSQL("INSERT INTO recurring_cash_flows VALUES ($assetId, 250.25)")
+        AppDatabase.MIGRATION_10_11.migrate(sqlite)
+        for (table in tables) {
+            sqlite.query("SELECT ownerId, amount FROM $table ORDER BY amount").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("self", it.getString(0))
+                assertEquals(125.50, it.getDouble(1), .001)
+                if (table == "recurring_cash_flows") {
+                    assertTrue(it.moveToNext())
+                    assertEquals("other", it.getString(0))
+                    assertEquals(250.25, it.getDouble(1), .001)
+                }
+            }
+        }
+    }
+
+    @Test fun noPlanIsReportedAsPaymentAndNoTargetsAreAssumed() {
+        val month = "2026-04"
+        val asset = AssetEntity(id = 1, name = "Fund", categoryId = "mutual_funds")
+        val values = listOf(AssetMonthlyValueEntity(1, month, 1240.0, 1000.0))
+        val plan = RecurringCashFlowEntity(name = "Fund plan", type = "SIP", startMonth = month, monthlyAmount = 500.0)
+        val pack = com.example.domain.engine.ReportingAnalyticsEngine.buildComprehensivePack(
+            snapshots = listOf(MonthlySnapshotEntity(month, 2026, 4)), allValuesBySnapshot = mapOf(month to values),
+            categories = listOf(CategoryEntity("mutual_funds", "Funds", "INVESTMENT", "bank", "#000000")),
+            assets = listOf(asset), recurringFlows = listOf(plan), loans = emptyList(), creditCards = emptyList(),
+            insurancePolicies = emptyList(), expenseBreakdowns = emptyList(), totalMonthlyExpense = 0.0,
+            monthCashbackEarned = 0.0, monthRefundsReceived = 0.0, fireSettings = com.example.domain.model.FireSettings(),
+            timeGranularity = com.example.domain.model.ReportTimeGranularity.MONTHLY, periodAId = month, periodBId = month,
+            comparison = null, dsrThresholdPercent = 40.0, targetRunwayMonths = 6.0, includeNearCashInRunway = true,
+            includeDebtInRunwayBurn = true, customSelectedCategoryIds = emptySet(), customSelectedAssetIds = emptySet(),
+            receipts = listOf(IncomeReceipt("r", 1, "", "2026-04-15", "Dividend", 50.0, 5.0, 100.0)),
+            salarySlips = listOf(SalarySlip("self", month, 50000.0, 1000.0, 500.0, takeHome = 48500.0)))
+        assertFalse(pack.hasOpeningBalance)
+        assertTrue(pack.rebalancingReport.buckets.isEmpty())
+        assertEquals(500.0, pack.cashFlowReport.plannedInvestments, .01)
+        assertEquals(0.0, pack.cashFlowReport.actualInvestments, .01)
+        assertEquals(48545.0, pack.cashFlowReport.actualInflows, .01)
+        assertEquals(100.0, pack.cashFlowReport.principalReturned, .01)
+        assertEquals(0.0, pack.netWorthAttribution.totalNetWorthChange, .01)
+    }
+
+    @Test fun sameNamesAcrossProfilesStaySeparateAndRepeatImportOnlyUpdatesThatOwner() = runBlocking {
+        db.portfolioDao().saveInvestor(Investor("other", "Another investor"))
+        val other = PortfolioRepository(db, "other")
+        val me = PortfolioRepository(db, "self")
+        fun statement(value: Int) = """{"snapshotId":"2026-03","holdings":[
+            {"categoryId":"mutual_funds","name":"Alpha","currentValue":$value}],
+            "recurringSips":[{"type":"SIP","name":"Plan","monthlyAmount":$value}]}"""
+        assertTrue(SnapshotImporter.importSnapshotJson(repo, statement(100)).success)
+        for (value in listOf(200, 250, 250)) {
+            val result = SnapshotImporter.importSnapshotJson(repo, statement(value), "other")
+            assertTrue(result.message, result.success)
+        }
+        val mismatch = statement(800).replace("\"categoryId\"", "\"ownerId\":\"self\",\"categoryId\"")
+        assertFalse(SnapshotImporter.importSnapshotJson(repo, mismatch, "other").success)
+        assertEquals(2, repo.getAllAssetsList().size)
+        val view = PortfolioViewEntity("all", "All", true, "*")
+        for ((source, expected) in listOf(me to 100.0, other to 250.0, repo to 350.0)) {
+            assertEquals(expected, source.getValuesBySnapshotList("2026-03").sumOf { it.value }, .01)
+            assertEquals(expected, source.getAllRecurringCashFlowsList().sumOf { it.monthlyAmount }, .01)
+            val summary = source.calculatePortfolioSummary("2026-03", view, com.example.domain.model.TimeRangeOption.MOM)
+            assertEquals(expected, summary.totalValue, .01)
+        }
+    }
+
+    @Test fun profileEntriesAndOwnersSurviveHouseholdEditsAndBackup() = runBlocking {
+        val dao = db.portfolioDao()
+        dao.saveInvestor(Investor("other", "Other"))
+        val other = PortfolioRepository(db, "other")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val loanRepo = LoanRepository(db.loanDao())
+        val cards = CreditCardRepository(db.creditCardDao(), context)
+        val cover = InsuranceRepository(db.insuranceDao())
+        val rewards = CashbackRefundRepository(db.cashbackRefundDao())
+        repo.ensureSnapshotsUpToCurrentMonth(jan)
+        other.saveExpense(ExpenseEntity(snapshotId = "2026-01", expenseCategoryId = "utilities", title = "Power", amount = 700.0))
+        val edited = repo.getAllExpensesList().single().copy(ownerId = "self", amount = 750.0)
+        repo.saveExpense(edited)
+        assertEquals(750.0, other.getAllExpensesList().single().amount, .01)
+        loanRepo.forOwner("other").saveLoan(LoanEntity(name = "Home", currentOutstanding = 5000.0))
+        val loan = loanRepo.allLoans.first().single()
+        loanRepo.saveLoan(loan.copy(ownerId = "self", currentOutstanding = 4000.0))
+        cards.forOwner("other").saveCard(CreditCardEntity(bankName = "Example", cardName = "Example card"))
+        cover.forOwner("other").savePolicy(InsuranceEntity(policyName = "Health"))
+        rewards.forOwner("other").saveItem(CashbackRefundEntity(title = "Credit", amount = 200.0))
+        other.saveRecurringCashFlow(RecurringCashFlowEntity(name = "Rent", type = "FIXED_EXPENSE",
+            monthlyAmount = 2500.0, startMonth = "2026-01"))
+        assertTrue(loanRepo.forOwner("self").allLoans.first().isEmpty())
+        assertTrue(cards.forOwner("self").allCards.first().isEmpty())
+        assertTrue(cover.forOwner("self").allPolicies.first().isEmpty())
+        assertTrue(rewards.forOwner("self").allItems.first().isEmpty())
+        val json = CloudBackupManager.createFullBackupJson(repo)
+        DatabaseInitializer.clearAllUserData(db)
+        val result = CloudBackupManager.restoreFullBackupJson(repo, json)
+        assertTrue(result.message, result.success)
+        assertEquals("other", repo.getAllExpensesList().single().ownerId)
+        assertEquals("other", repo.getAllRecurringCashFlowsList().single().ownerId)
+        assertEquals("other", loanRepo.allLoans.first().single().ownerId)
+        assertEquals("other", cover.allPolicies.first().single().ownerId)
+        assertEquals("other", cards.allCards.first().single().ownerId)
+        assertEquals("other", rewards.allItems.first().single().ownerId)
     }
 }

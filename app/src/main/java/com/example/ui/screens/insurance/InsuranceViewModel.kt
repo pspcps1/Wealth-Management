@@ -21,9 +21,9 @@ data class InsuranceUiState(
     val selectedPolicyForDetails: InsuranceEntity? = null
 )
 
-class InsuranceViewModel(application: Application) : AndroidViewModel(application) {
+class InsuranceViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
 
-    private val repository = InsuranceRepository.getInstance(application)
+    private val repository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
 
     private val _uiState = MutableStateFlow(InsuranceUiState())
     val uiState: StateFlow<InsuranceUiState> = _uiState.asStateFlow()

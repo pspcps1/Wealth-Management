@@ -7,12 +7,18 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
 import com.example.data.local.entity.*
 import com.example.data.repository.PortfolioRepository
+import com.example.domain.finance.*
+import com.example.ui.components.InvestmentComparison
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.example.ui.navigation.MainAppContainer
 import com.example.ui.theme.WealthTrackerTheme
 import com.example.util.FinancialPrivacyManager
-import androidx.compose.ui.graphics.asAndroidBitmap
-import android.graphics.Bitmap
-import java.io.File
 import java.time.YearMonth
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -46,16 +52,29 @@ class HomeScreenTest {
                 repo.saveAssetValue(AssetMonthlyValueEntity(a, date.toString(), amount, 500000.0))
                 repo.saveAssetValue(AssetMonthlyValueEntity(b, date.toString(), 200000.0, 200000.0))
             }
-            db.portfolioDao().saveReceipt(IncomeReceipt("$b:$last-01", b, "$last-01", "$last-01", "Interest", 1500.0, 150.0, 0.0))
+            db.portfolioDao().saveReceipt(IncomeReceipt("$b:$last-01", b, "$last-01", "$last-01", "Interest", 1200.0, 120.0, 0.0))
         }
         FinancialPrivacyManager.setHideByDefault(app, false)
         FinancialPrivacyManager.setAmountsVisible(true)
-        ui.setContent { WealthTrackerTheme { MainAppContainer() } }
-        ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
-        val capture = ui.onRoot().captureToImage().asAndroidBitmap()
-        File("build/reports/home.png").apply { parentFile?.mkdirs() }.outputStream().use {
-            check(capture.compress(Bitmap.CompressFormat.PNG, 100, it))
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme { MainAppContainer() }
         }
+        ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Passive income after TDS").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("₹1,080.00").assertExists()
+        capture(view, "dashboard")
+        ui.onNodeWithTag("nav_item_insurance").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithTag("nav_item_reports").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithTag("switch_profile").performClick()
+        ui.onNodeWithText("Me").performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("switch_profile").performClick()
+        ui.onNodeWithText("All household investments").performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("open_review").performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Returns").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Returns").performClick()
         ui.onNodeWithText("Investment returns").assertIsDisplayed()
         ui.onNodeWithText("Income").performClick()
@@ -63,5 +82,108 @@ class HomeScreenTest {
         ui.onNodeWithText("Tax").performClick()
         ui.onNodeWithText("Me").performClick()
         ui.onNodeWithText("Automatic monthly credits").assertIsDisplayed()
+    }
+
+    private fun capture(view: android.view.View, filename: String) = ui.runOnIdle {
+            val screen = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(screen))
+            java.io.File("build/reports/$filename.png").apply { parentFile?.mkdirs() }.outputStream().use {
+                screen.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+            }
+        }
+
+    @Test fun compareDepositsWithReturnsOnSmallScreen() {
+        val month = YearMonth.of(2026, 6)
+        val assets = listOf("Index fund", "Growth fund", "Liquid fund").mapIndexed { i, name ->
+            AssetEntity(id = i + 1L, categoryId = "mutual_funds", name = name, investmentDate = "2025-01-01")
+        }
+        val values = listOf(
+            AssetMonthlyValueEntity(1, "2026-05", 100000.0, 95000.0),
+            AssetMonthlyValueEntity(1, "2026-06", 113000.0, 105000.0, contributions = 10000.0),
+            AssetMonthlyValueEntity(2, "2026-05", 80000.0, 76000.0),
+            AssetMonthlyValueEntity(2, "2026-06", 78400.0, 76000.0),
+            AssetMonthlyValueEntity(3, "2026-05", 40000.0, 40000.0),
+            AssetMonthlyValueEntity(3, "2026-06", 40200.0, 40000.0)
+        )
+        val data = ReviewLedger(assets, values, emptyList(), emptyList()).month(month).investments()
+        FinancialPrivacyManager.setAmountsVisible(true)
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme {
+                Column(Modifier.fillMaxSize().background(Color(0xFFF3F6F8))
+                    .verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    InvestmentComparison(data, "Jun 2026", {})
+                }
+            }
+        }
+        ui.onNodeWithText("+3.00%").assertExists()
+        ui.onNodeWithText("-2.00%").assertExists()
+        ui.onNodeWithText("Highest return").performClick()
+        ui.onNodeWithText("₹10,000.00").assertExists()
+        capture(view, "performance")
+        ui.onNodeWithText("Since cost").performClick()
+        ui.onNodeWithText("Unrealised gain or loss").assertExists()
+        ui.onNodeWithText("Compare all 3 investments").performScrollTo().performClick()
+        ui.onNodeWithText("Liquid fund").assertExists()
+    }
+
+    @Test fun exploreChartsAndChangeSelectedMonth() {
+        val categories = listOf("mutual_funds" to "Mutual funds", "epf" to "EPF", "bonds" to "Bonds",
+            "indian_stocks" to "Stocks", "fd" to "Fixed deposits", "ppf" to "PPF").map { (id, label) ->
+            CategoryEntity(id, label, "INVESTMENT", "bank", "#000000")
+        }
+        val names = listOf("Index fund", "Employee PF", "Corporate bond", "Equity portfolio", "Bank deposit", "Public PF")
+        val assets = categories.mapIndexed { i, c ->
+            AssetEntity(id = i + 1L, name = names[i], categoryId = c.id, investmentDate = "2025-05-01")
+        }
+        val snapshots = (1..7).map { MonthlySnapshotEntity("2026-0$it", 2026, it) }
+        val costs = listOf(300000.0, 210000.0, 160000.0, 109000.0, 67000.0, 31000.0)
+        val returns = listOf(74680.0, 8930.0, -1150.0, -14750.0, 1120.0, 500.0)
+        val values = snapshots.associate { month ->
+            month.id to assets.mapIndexed { i, asset ->
+                val cost = costs[i] * (.4 + .1 * month.month)
+                AssetMonthlyValueEntity(asset.id, month.id, cost + returns[i] * month.month / 6,
+                    cost, contributions = costs[i] / 10)
+            }
+        }
+        val pack = com.example.domain.engine.ReportingAnalyticsEngine.buildComprehensivePack(
+            snapshots = snapshots, allValuesBySnapshot = values, categories = categories,
+            assets = assets, recurringFlows = emptyList(), loans = emptyList(), creditCards = emptyList(),
+            insurancePolicies = emptyList(), expenseBreakdowns = emptyList(), totalMonthlyExpense = 38570.0,
+            monthCashbackEarned = 0.0, monthRefundsReceived = 0.0, fireSettings = com.example.domain.model.FireSettings(),
+            timeGranularity = com.example.domain.model.ReportTimeGranularity.MONTHLY,
+            periodAId = "2026-05", periodBId = "2026-06",
+            comparison = null, dsrThresholdPercent = 40.0, targetRunwayMonths = 6.0, includeNearCashInRunway = true,
+            includeDebtInRunwayBurn = true, customSelectedCategoryIds = emptySet(), customSelectedAssetIds = emptySet(),
+            receipts = listOf(IncomeReceipt("r", 3, "", "2026-06-15", "Interest", 6500.0, 650.0, 10000.0)),
+            salarySlips = listOf(SalarySlip("self", "2026-06", 160000.0, 19000.0, 5500.0, takeHome = 135500.0)))
+        val charts = com.example.domain.model.ReportVisuals(pack)
+        org.junit.Assert.assertEquals(5, charts.allocation.size)
+        org.junit.Assert.assertEquals(100.0, charts.allocation.sumOf { it.percentage }, .001)
+        org.junit.Assert.assertEquals(5850.0, charts.cash[1].amount!!, .01)
+        org.junit.Assert.assertEquals(pack.portfolioReport.performance.currentPortfolioValue,
+            charts.allocation.sumOf { it.amount }, .01)
+        org.junit.Assert.assertEquals("2026-06", charts.history.last().snapshotId)
+        org.junit.Assert.assertEquals("2026-06", pack.netWorthTrend.last().snapshotId)
+        FinancialPrivacyManager.setAmountsVisible(true)
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme {
+                Column(Modifier.fillMaxSize().background(Color(0xFFF3F6F8))
+                    .verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    com.example.ui.screens.reports.InsightsHubTabContent(pack, false) {}
+                }
+            }
+        }
+        ui.onNodeWithTag("allocation_0").assertIsSelected()
+        capture(view, "report")
+        ui.onNodeWithTag("allocation_2").performClick().assertIsSelected()
+        ui.onNodeWithTag("report_month_2026-03").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("Value · Mar 2026").assertExists()
+        ui.onNodeWithText("₹5,850").assertExists()
+        ui.onNodeWithText("TDS withheld").performScrollTo()
+        capture(view, "cashflow")
     }
 }

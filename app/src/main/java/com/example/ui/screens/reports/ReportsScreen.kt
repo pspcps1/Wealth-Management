@@ -36,7 +36,8 @@ import java.text.DateFormatSymbols
 @Composable
 fun ReportsScreen(
     onNavigateBack: () -> Unit,
-    viewModel: ReportsViewModel = viewModel()
+    viewModel: ReportsViewModel = viewModel(),
+    profileName: String = "Household"
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isPrivacyMasked by FinancialPrivacyManager.isPrivacyMasked.collectAsStateWithLifecycle()
@@ -76,14 +77,14 @@ fun ReportsScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Reports & Insights",
+                                text = "Reports",
                                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = HighDensityTextPrimary,
                                 maxLines = 1
                             )
                             Text(
-                                text = "${uiState.timeGranularity.label} • 9 Core Engines",
+                                text = "$profileName · ${uiState.periodBId}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 color = HighDensityTextSecondary,
                                 maxLines = 1
@@ -304,9 +305,8 @@ fun ReportsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(text = tab.emoji, fontSize = 13.sp)
                                     Text(
-                                        text = tab.title,
+                                        text = if (tab == ReportCategoryTab.INSIGHTS) "Summary" else tab.title.substringAfter(". "),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (isSelected) Color.White else Slate700,
                                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
