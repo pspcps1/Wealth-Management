@@ -52,7 +52,7 @@ class ReviewLedger(
         val rows = assets.mapNotNull { asset ->
             val records = history[asset.id].orEmpty()
             val value = records.lastOrNull { it.snapshotId <= key } ?: return@mapNotNull null
-            if (asset.status != "ACTIVE" && (period >= YearMonth.now() || value.snapshotId != key)) return@mapNotNull null
+            if (asset.status != "ACTIVE" && (value.value == 0.0 || value.snapshotId != key)) return@mapNotNull null
             val previous = records.lastOrNull { it.snapshotId == period.minusMonths(1).toString() }
             val payouts = byAsset[asset.id].orEmpty()
             val flow = value.capital(previous, payouts.sumOf { it.principal })

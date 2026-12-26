@@ -158,7 +158,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 .filter { it.snapshotId <= snapshotId }
                 .maxByOrNull { it.snapshotId }
 
-            val curVal = if (asset.categoryId == "money_lent") (curItem ?: mostRecentPriorEntry)?.investedAmount ?: asset.initialInvestedAmount else curItem?.value
+            val curVal = if (asset.status != "ACTIVE" && curItem?.value == 0.0) 0.0
+                else if (asset.categoryId == "money_lent") (curItem ?: mostRecentPriorEntry)?.investedAmount ?: asset.initialInvestedAmount else curItem?.value
                 ?: mostRecentPriorEntry?.value
                 ?: asset.initialInvestedAmount
 

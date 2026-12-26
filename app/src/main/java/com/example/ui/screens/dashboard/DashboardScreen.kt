@@ -43,6 +43,10 @@ import java.text.DateFormatSymbols
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
+    householdDebt: Double,
+    onImport: () -> Unit,
+    onReview: () -> Unit,
+    onSelectMonth: (String) -> Unit,
     onNavigateToMonthlyUpdate: () -> Unit,
     onNavigateToExpenses: () -> Unit,
     onNavigateToPortfolio: () -> Unit,
@@ -284,13 +288,13 @@ fun DashboardScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { viewModel.restoreDefaultCategories() },
+                            onClick = onImport,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Ensure Default Categories Exist", fontWeight = FontWeight.SemiBold)
+                            Text("Import holdings or snapshot", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -304,11 +308,24 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilledTonalButton(onClick = onImport, modifier = Modifier.weight(1f).testTag("import_home")) {
+                            Text("Import")
+                        }
+                        Button(onClick = onReview, modifier = Modifier.weight(1.55f).testTag("open_review"),
+                            colors = ButtonDefaults.buttonColors(containerColor = HighDensityPrimary)) {
+                            Text("Family & returns")
+                        }
+                    }
+                }
                 // 1. Primary Net Worth Hero Card (Sovereign Emerald & Executive Navy Gradient — Placed First)
                 item {
                     val summary = state.portfolioSummary
                     val compLabel = summary?.comparisonSnapshotLabel ?: state.selectedTimeRange.label
-                    val liabilitiesTotal = state.loanSummary.totalOutstanding
+                    val fullHousehold = state.selectedView?.includedCategoryIds == "*"
+                    val currentHousehold = fullHousehold && state.selectedSnapshotId == java.time.YearMonth.now().toString()
+                    val liabilitiesTotal = if (currentHousehold) householdDebt else 0.0
                     val totalVal = summary?.totalValue ?: 0.0
                     val trueNetWorth = totalVal - liabilitiesTotal
 
@@ -333,7 +350,7 @@ fun DashboardScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = (state.selectedView?.name ?: "TOTAL PORTFOLIO VALUE").uppercase(),
+                                        text = if (fullHousehold) "HOUSEHOLD ASSETS" else state.selectedView?.name.orEmpty().uppercase(),
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontSize = 11.sp,
                                             letterSpacing = 1.sp
@@ -345,7 +362,7 @@ fun DashboardScreen(
                                     )
                                     if (liabilitiesTotal > 0) {
                                         Text(
-                                            text = "True Net Worth (after Debt): ${CurrencyFormatter.formatInrCompact(trueNetWorth)}",
+                                            text = "Net after loans & cards  ${CurrencyFormatter.formatInr(trueNetWorth)}",
                                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
                                             color = Color.White.copy(alpha = 0.8f),
                                             maxLines = 1,
@@ -354,7 +371,7 @@ fun DashboardScreen(
                                     }
                                 }
 
-                                summary?.growth?.let { growth ->
+                                summary?.growth?.takeIf { it.hasPreviousData }?.let { growth ->
                                     val growthBg = if (growth.isPositive) Color(0xFF10B981).copy(alpha = 0.25f) else Color(0xFFEF4444).copy(alpha = 0.25f)
                                     val growthTextColor = if (growth.isPositive) Color(0xFF6EE7B7) else Color(0xFFFCA5A5)
                                     val pct = CurrencyFormatter.formatGrowthPercentage(growth.growthPercentage)
@@ -526,10 +543,10 @@ fun DashboardScreen(
 
                             // Target Net Worth Goal Progress Bar inside Hero Card
                             val targetGoal = state.userProfile.targetNetWorth
-                            if (targetGoal > 0) {
-                                val goalProgress = ((totalVal / targetGoal) * 100.0).coerceIn(0.0, 100.0)
+                            if (targetGoal > 0 && currentHousehold) {
+                                val goalProgress = ((trueNetWorth / targetGoal) * 100.0).coerceIn(0.0, 100.0)
                                 val goalFraction = (goalProgress / 100.0).toFloat().coerceIn(0.02f, 1f)
-                                val remainingGoal = (targetGoal - totalVal).coerceAtLeast(0.0)
+                                val remainingGoal = (targetGoal - trueNetWorth).coerceAtLeast(0.0)
 
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -787,20 +804,6 @@ fun DashboardScreen(
                     }
                 }
 
-                // 3. Quick Access Hub 2x4 Module Grid
-                item {
-                    DashboardQuickAccessHubBar(
-                        onNavigateToMoneyLent = onNavigateToMoneyLent,
-                        onNavigateToCreditCards = onNavigateToCreditCards,
-                        onNavigateToCashbackRefund = onNavigateToCashbackRefund,
-                        onNavigateToLoans = onNavigateToLoans,
-                        onNavigateToInsurance = onNavigateToInsurance,
-                        onNavigateToRecurring = onNavigateToRecurring,
-                        onNavigateToReports = onNavigateToReports,
-                        onNavigateToCalculators = onNavigateToCalculators
-                    )
-                }
-
                 // 4. Compact "Reports & Insights" Shortcut Card (All 9 Core Categories + Epistemic Badges)
                 item {
                     DashboardReportsInsightsShortcutCard(
@@ -878,6 +881,7 @@ fun DashboardScreen(
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "WEALTH" || selectedDashboardMode == "FIRE") {
                     item {
                         DashboardGoalAndTaxHarvestSection(
+                            monthlyExpenses = state.expenseSummary?.threeMonthAvg ?: 0.0,
                             assets = state.assets,
                             categories = state.categories,
                             currentValues = state.currentValues,
@@ -2060,7 +2064,7 @@ fun DashboardScreen(
         MonthPickerBottomSheet(
             snapshots = state.snapshots,
             selectedSnapshotId = state.selectedSnapshotId,
-            onSnapshotSelected = { viewModel.selectSnapshot(it) },
+            onSnapshotSelected = { viewModel.selectSnapshot(it); onSelectMonth(it) },
             onCreateSnapshot = { y, m -> viewModel.createNewSnapshot(y, m) },
             onDismiss = { showMonthPicker = false }
         )
@@ -2284,6 +2288,7 @@ private fun DashboardQuickAccessHubBar(
 
 @Composable
 private fun DashboardGoalAndTaxHarvestSection(
+    monthlyExpenses: Double,
     assets: List<AssetEntity>,
     categories: List<CategoryEntity>,
     currentValues: List<AssetMonthlyValueEntity>,
@@ -2291,12 +2296,12 @@ private fun DashboardGoalAndTaxHarvestSection(
     onNavigateToReports: () -> Unit
 ) {
     val valuesMap = remember(currentValues) { currentValues.associateBy { it.assetId } }
-    val goalBuckets = remember(assets, categories, currentValues) {
+    val goalBuckets = remember(assets, categories, currentValues, monthlyExpenses) {
         GoalTagHelper.calculateGoalBuckets(
             assets = assets,
             categories = categories,
             currentValues = currentValues,
-            monthlyExpenseBaseline = 50000.0
+            monthlyExpenseBaseline = monthlyExpenses
         )
     }
     val perfReport = remember(assets, categories, currentValues) {

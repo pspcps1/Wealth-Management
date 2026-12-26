@@ -127,7 +127,8 @@ object GoalTagHelper {
     ): List<GoalBucketProgress> {
         val catById = categories.associateBy { it.id }
         val valByAssetId = currentValues.associateBy { it.assetId }
-        val effectiveMonthlyExp = if (monthlyExpenseBaseline > 1000.0) monthlyExpenseBaseline else 50000.0
+        if (monthlyExpenseBaseline <= 0.0) return emptyList()
+        val effectiveMonthlyExp = monthlyExpenseBaseline
 
         val activeAssets = assets.filter { it.status == "ACTIVE" && it.categoryId != "money_lent" }
         val grouped = activeAssets.groupBy { asset ->

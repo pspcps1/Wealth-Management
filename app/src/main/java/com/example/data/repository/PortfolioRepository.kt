@@ -485,8 +485,13 @@ class PortfolioRepository(private val db: AppDatabase) {
 
     private fun List<AssetMonthlyValueEntity>.recognized(assets: List<AssetEntity>): Map<Long, AssetMonthlyValueEntity> {
         val byId = assets.associateBy { it.id }
-        return map { if (byId[it.assetId]?.categoryId == "money_lent") it.copy(value = it.investedAmount) else it }
-            .associateBy { it.assetId }
+        return mapNotNull { row ->
+            val asset = byId[row.assetId] ?: return@mapNotNull null
+            // A settled loan can retain its original cost on the closing statement.
+            // Keep positive historical balances before closure.
+            if (asset.status != "ACTIVE" && row.value == 0.0) return@mapNotNull null
+            if (asset.categoryId == "money_lent") row.copy(value = row.investedAmount) else row
+        }.associateBy { it.assetId }
     }
 
     // Helper to check if a category is included in a Portfolio View
