@@ -43,7 +43,7 @@ class HomeScreenTest {
                 repo.saveAssetValue(AssetMonthlyValueEntity(a, date.toString(), amount, 500000.0))
                 repo.saveAssetValue(AssetMonthlyValueEntity(b, date.toString(), 200000.0, 200000.0))
             }
-            db.portfolioDao().saveReceipt(IncomeReceipt("$b:$last-01", b, "$last-01", "$last-01", "Interest", 1500.0, 150.0, 0.0))
+            db.portfolioDao().saveReceipt(IncomeReceipt("$b:$last-01", b, "$last-01", "$last-01", "Interest", 1200.0, 120.0, 0.0))
         }
         FinancialPrivacyManager.setHideByDefault(app, false)
         FinancialPrivacyManager.setAmountsVisible(true)
@@ -54,7 +54,7 @@ class HomeScreenTest {
         }
         ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
         ui.waitUntil(30000) { ui.onAllNodesWithText("Passive income after TDS").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("₹1,350", substring = true).assertExists()
+        ui.onNodeWithText("₹1,080.00").assertExists()
         ui.runOnIdle {
             val screen = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
             view.draw(android.graphics.Canvas(screen))
