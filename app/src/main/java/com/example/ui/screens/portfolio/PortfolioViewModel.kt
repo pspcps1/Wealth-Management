@@ -158,8 +158,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 .filter { it.snapshotId <= snapshotId }
                 .maxByOrNull { it.snapshotId }
 
-            val curVal = if (asset.status != "ACTIVE" && curItem?.value == 0.0) 0.0
-                else if (asset.categoryId == "money_lent") (curItem ?: mostRecentPriorEntry)?.investedAmount ?: asset.initialInvestedAmount else curItem?.value
+            val curVal = if (asset.categoryId == "money_lent") (curItem ?: mostRecentPriorEntry)?.investedAmount ?: asset.initialInvestedAmount else curItem?.value
                 ?: mostRecentPriorEntry?.value
                 ?: asset.initialInvestedAmount
 
@@ -274,7 +273,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun importJsonSnapshot(jsonString: String) {
+    fun importJsonSnapshot(jsonString: String, applied: (String) -> Unit) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val result = com.example.util.SnapshotImporter.importSnapshotJson(repository, jsonString)
@@ -282,6 +281,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             val assets = repository.getAllAssetsList()
             val categories = repository.getAllCategoriesList()
             val snapshots = repository.getAllSnapshotsList()
+            if (result.success) applied(result.snapshotId)
             val activeSnapId = result.snapshotId.ifEmpty { _uiState.value.selectedSnapshotId }
             _uiState.update { it.copy(selectedSnapshotId = activeSnapId) }
             refreshHoldings(activeSnapId, assets, categories, snapshots)

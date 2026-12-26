@@ -49,7 +49,7 @@ fun WealthHome(
         Row(Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(shape).clickable { profiles = true }.padding(6.dp)) {
-                Hint("Wealth overview")
+                Hint("Monthly review")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(person?.name ?: "Household", color = ink, fontWeight = FontWeight.Bold, fontSize = 21.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
@@ -130,7 +130,7 @@ fun WealthHome(
     }
     if (profiles) Profiles(household.people, selection, vm) { profiles = false }
     if (importing) InvestmentImportDialog(portfolio, onDismiss = { importing = false }, onApplied = { owner, month ->
-        vm.owner.value = owner
+        vm.owner.value = owner.ifBlank { null }
         vm.month.value = YearMonth.parse(month)
         tab = 0
     })

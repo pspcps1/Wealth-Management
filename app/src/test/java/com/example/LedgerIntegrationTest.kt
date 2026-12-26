@@ -70,6 +70,30 @@ class LedgerIntegrationTest {
         assertTrue(updated.notes.contains("AUTO_SIP"))
     }
 
+    @Test fun importedSummaryMatchesActiveRowsEvenWhenHeaderIsStale() = runBlocking {
+        val json = """{"snapshotId":"2026-03","totalPortfolioValue":9999,
+            "holdings":[
+              {"categoryId":"bank_balance","name":"Bank","currentValue":100},
+              {"categoryId":"bonds","name":"Bond","investedAmount":200,"currentValue":220},
+              {"categoryId":"money_lent","name":"Settled","investedAmount":500,"currentValue":0,"status":"CLOSED"}],
+            "recurringSips":[{"name":"Paused","type":"SALARY","monthlyAmount":100,"isActive":false}]}"""
+        assertEquals(320.0, SnapshotImporter.parsePreview(json)!!.totalValue, .01)
+        repeat(2) { assertTrue(SnapshotImporter.importSnapshotJson(repo, json).success) }
+        val assets = repo.getAllAssetsList()
+        assertEquals(3, assets.size)
+        assertEquals(1, repo.getAllRecurringCashFlowsList().size)
+        val view = PortfolioViewEntity("all", "All", true, "*")
+        val summary = repo.calculatePortfolioSummary("2026-03", view, com.example.domain.model.TimeRangeOption.MOM)
+        val ledger = com.example.domain.finance.ReviewLedger(assets, repo.getValuesBySnapshotList("2026-03"),
+            repo.getAllCategoriesList(), emptyList())
+        val review = ledger.month(YearMonth.of(2026, 3))
+        assertEquals(320.0, summary.totalValue, .01)
+        assertEquals(300.0, summary.totalInvested, .01)
+        assertEquals(summary.totalValue, review.assets, .01)
+        assertEquals(2, review.rows.size)
+        assertEquals(0.0, repo.calculateRecurringSummary("2026-03").totalActiveSalary, .01)
+    }
+
     @Test fun invalidSnapshotIsAtomic() = runBlocking {
         val json = """{"snapshotId":"2026-03","holdings":[
             {"categoryId":"bonds","name":"Alpha","currentValue":1},

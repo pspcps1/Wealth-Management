@@ -28,6 +28,14 @@ fun InvestmentImportDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val people by viewModel.people.collectAsStateWithLifecycle()
+    var snapshot by remember { mutableStateOf(false) }
+    if (snapshot) {
+        com.example.ui.components.SnapshotImportDialog(onDismiss = { snapshot = false }) { json ->
+            viewModel.importJsonSnapshot(json) { date -> onApplied("", date) }
+            onDismiss()
+        }
+        return
+    }
     var owner by remember { mutableStateOf(viewModel.ownerId ?: "self") }
     var statement by remember { mutableStateOf<ParsedInvestmentStatement?>(null) }
     var plan by remember { mutableStateOf<StatementPlan?>(null) }
@@ -75,6 +83,11 @@ fun InvestmentImportDialog(
             Action("Done", click = onDismiss)
             return@Sheet
         }
+        if (statement == null) {
+            Action("Import portfolio snapshot · JSON", !busy) { snapshot = true }
+            HorizontalDivider()
+            Text("Broker statement", color = ink)
+        }
         if (!busy) Choice("Owner", people.find { it.id == owner }?.name ?: "Choose", people.map { it.name }) {
             plan = null
             owner = people[it].id
@@ -84,7 +97,7 @@ fun InvestmentImportDialog(
             val types = InvestmentStatementType.values()
             Choice("Statement type", type.displayName, types.map { it.displayName }) { type = types[it] }
             Hint("Use an XLSX, CSV or TSV file. You can add investments or refresh an existing month. Processing stays on your device.")
-            Action("Choose file", !busy) { picker.launch(arrayOf("*/*")) }
+            Action("Choose spreadsheet", !busy) { picker.launch(arrayOf("*/*")) }
             OutlinedTextField(pasted, { pasted = it }, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth(),
                 label = { Text("Or paste rows with headers") },
                 placeholder = { Text("Scheme Name,Folio,Invested,Current Value") })
