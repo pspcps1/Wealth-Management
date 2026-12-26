@@ -34,6 +34,7 @@ class WealthViewModel(application: Application) : AndroidViewModel(application) 
     private val repo = PortfolioRepository(db)
     private val dao = db.portfolioDao()
     val owner = MutableStateFlow<String?>(null)
+    val reviewTab = MutableStateFlow(0)
     val month = MutableStateFlow(YearMonth.now())
     private val debt = combine(db.loanDao().getAllLoans(), db.creditCardDao().getAllCards(), owner) { loans, cards, selected ->
         loans.filter { it.isActive && (selected == null || it.ownerId == selected) }.sumOf { it.currentOutstanding.coerceAtLeast(0.0) } +

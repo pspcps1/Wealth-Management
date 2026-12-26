@@ -41,7 +41,7 @@ fun WealthHome(
     val person = household.people.find { it.id == selection }
     var profiles by rememberSaveable { mutableStateOf(false) }
     var importing by rememberSaveable { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val tab by vm.reviewTab.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
     val review = data
     Column(Modifier.fillMaxSize().background(paper).statusBarsPadding().widthIn(max = 940.dp),
@@ -85,7 +85,7 @@ fun WealthHome(
             tabs.forEachIndexed { index, title ->
                 Box(Modifier.weight(if (index == 3) .7f else 1f).clip(RoundedCornerShape(12.dp))
                     .background(if (index == tab) mint else Color.Transparent)
-                    .clickable { tab = index }.heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
+                    .clickable { vm.reviewTab.value = index }.heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
                     Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = if (index == tab) green else muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
@@ -104,13 +104,13 @@ fun WealthHome(
                                 OutlinedButton(entry, Modifier.fillMaxWidth()) { Text("Add a holding") }
                             }
                         } else {
-                            item { ReviewHighlights(review, entry) { tab = it } }
+                            item { ReviewHighlights(review, entry) { vm.reviewTab.value = it } }
                             item { Allocation(review, household, person == null) }
                         }
                         item {
                             Panel("Salary & tax") {
                                 Hint("Review a payslip, automate credits and compare both tax regimes for each family member.")
-                                Action("Open tax planner") { tab = 3 }
+                                Action("Open tax planner") { vm.reviewTab.value = 3 }
                             }
                         }
                         item {
@@ -132,7 +132,7 @@ fun WealthHome(
     if (importing) InvestmentImportDialog(portfolio, onDismiss = { importing = false }, onApplied = { owner, month ->
         vm.owner.value = owner.ifBlank { null }
         vm.month.value = YearMonth.parse(month)
-        tab = 0
+        vm.reviewTab.value = 0
     })
     if (picking) {
         var input by remember { mutableStateOf(vm.month.value.toString()) }
