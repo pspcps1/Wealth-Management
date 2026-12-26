@@ -186,4 +186,66 @@ class LedgerIntegrationTest {
         assertEquals(100.0, pack.cashFlowReport.principalReturned, .01)
         assertEquals(0.0, pack.netWorthAttribution.totalNetWorthChange, .01)
     }
+
+    @Test fun sameNamesAcrossProfilesStaySeparateAndRepeatImportOnlyUpdatesThatOwner() = runBlocking {
+        db.portfolioDao().saveInvestor(Investor("other", "Another investor"))
+        val other = PortfolioRepository(db, "other")
+        val me = PortfolioRepository(db, "self")
+        fun statement(value: Int) = """{"snapshotId":"2026-03","holdings":[
+            {"categoryId":"mutual_funds","name":"Alpha","currentValue":$value}],
+            "recurringSips":[{"type":"SIP","name":"Plan","monthlyAmount":$value}]}"""
+        assertTrue(SnapshotImporter.importSnapshotJson(repo, statement(100)).success)
+        for (value in listOf(200, 250, 250)) {
+            val result = SnapshotImporter.importSnapshotJson(repo, statement(value), "other")
+            assertTrue(result.message, result.success)
+        }
+        val mismatch = statement(800).replace(""""categoryId"""", """"ownerId":"self","categoryId"""")
+        assertFalse(SnapshotImporter.importSnapshotJson(repo, mismatch, "other").success)
+        assertEquals(2, repo.getAllAssetsList().size)
+        val view = PortfolioViewEntity("all", "All", true, "*")
+        for ((source, expected) in listOf(me to 100.0, other to 250.0, repo to 350.0)) {
+            assertEquals(expected, source.getValuesBySnapshotList("2026-03").sumOf { it.value }, .01)
+            assertEquals(expected, source.getAllRecurringCashFlowsList().sumOf { it.monthlyAmount }, .01)
+            val summary = source.calculatePortfolioSummary("2026-03", view, com.example.domain.model.TimeRangeOption.MOM)
+            assertEquals(expected, summary.totalValue, .01)
+        }
+    }
+
+    @Test fun profileEntriesAndOwnersSurviveHouseholdEditsAndBackup() = runBlocking {
+        val dao = db.portfolioDao()
+        dao.saveInvestor(Investor("other", "Other"))
+        val other = PortfolioRepository(db, "other")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val loanRepo = LoanRepository(db.loanDao())
+        val cards = CreditCardRepository(db.creditCardDao(), context)
+        val cover = InsuranceRepository(db.insuranceDao())
+        val rewards = CashbackRefundRepository(db.cashbackRefundDao())
+        repo.ensureSnapshotsUpToCurrentMonth(jan)
+        other.saveExpense(ExpenseEntity(snapshotId = "2026-01", expenseCategoryId = "utilities", title = "Power", amount = 700.0))
+        val edited = repo.getAllExpensesList().single().copy(ownerId = "self", amount = 750.0)
+        repo.saveExpense(edited)
+        assertEquals(750.0, other.getAllExpensesList().single().amount, .01)
+        loanRepo.forOwner("other").saveLoan(LoanEntity(name = "Home", currentOutstanding = 5000.0))
+        val loan = loanRepo.allLoans.first().single()
+        loanRepo.saveLoan(loan.copy(ownerId = "self", currentOutstanding = 4000.0))
+        cards.forOwner("other").saveCard(CreditCardEntity(bankName = "Example", cardName = "Example card"))
+        cover.forOwner("other").savePolicy(InsuranceEntity(policyName = "Health"))
+        rewards.forOwner("other").saveItem(CashbackRefundEntity(title = "Credit", amount = 200.0))
+        other.saveRecurringCashFlow(RecurringCashFlowEntity(name = "Rent", type = "FIXED_EXPENSE",
+            monthlyAmount = 2500.0, startMonth = "2026-01"))
+        assertTrue(loanRepo.forOwner("self").allLoans.first().isEmpty())
+        assertTrue(cards.forOwner("self").allCards.first().isEmpty())
+        assertTrue(cover.forOwner("self").allPolicies.first().isEmpty())
+        assertTrue(rewards.forOwner("self").allItems.first().isEmpty())
+        val json = CloudBackupManager.createFullBackupJson(repo)
+        DatabaseInitializer.clearAllUserData(db)
+        val result = CloudBackupManager.restoreFullBackupJson(repo, json)
+        assertTrue(result.message, result.success)
+        assertEquals("other", repo.getAllExpensesList().single().ownerId)
+        assertEquals("other", repo.getAllRecurringCashFlowsList().single().ownerId)
+        assertEquals("other", loanRepo.allLoans.first().single().ownerId)
+        assertEquals("other", cover.allPolicies.first().single().ownerId)
+        assertEquals("other", cards.allCards.first().single().ownerId)
+        assertEquals("other", rewards.allItems.first().single().ownerId)
+    }
 }

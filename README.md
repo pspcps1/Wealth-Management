@@ -4,13 +4,13 @@ An offline-first Android tracker for Indian households. Review investments month
 
 ## Start here
 
-1. **Dashboard** opens the combined portfolio. Swipe the bottom menu for Reports, Cards, Cashback, Money Lent, Loans, Insurance and Review. Open **Family & returns → Household**. Rename **Me** or add profiles. Existing investments belong to **Me** after upgrading. Choose **Household** for the combined view.
+1. **Dashboard** opens the combined portfolio. Swipe the bottom menu for Reports, Cards, Cashback, Money Lent, Loans, Insurance and Review. Tap the profile bar above the current screen, or the name in **Review**. Rename **Me** or add profiles. Existing investments belong to **Me** after upgrading. Choose **Household** for the combined view.
 2. Choose **Import** on Dashboard or Holdings for a JSON snapshot or broker statement. Check the person, month, matching holdings and total. Use **Entry** for savings, cash, bonds, FDs, property or manually valued assets.
 3. Confirm each month's closing values. Enter actual contributions and withdrawals when available, especially for redemptions. Review any carried balances before relying on returns.
 4. Use **Returns** to compare investments and expand **History & ownership** for recent balances or to move an entire holding to another profile. Its income history moves with it.
 5. Use **Income** to check payouts and **Tax** to review payslips and plan taxes. The eye button reveals masked figures.
 
-Review, Holdings and Entry support an individual investment view. Expenses, debts, insurance, goals, detailed reports and app settings are shared. Profiles group records in one local database and share the same app lock. Current household net worth deducts active loans and unpaid card balances. Historical reviews show assets because the app does not maintain a historical balance for every liability.
+Use the profile switcher on Dashboard, Holdings, Entry, Expenses, Reports, Cards, Cashback, Money Lent, Loans, Insurance, More and recurring payments. Select the person **before** entering details. Review has the same picker in its heading. Household combines the records and defaults new unassigned entries to **Me**. Switch to a person to enter their expenses, pay, debts, insurance, cards and investments. Goals, settings, categories and planning assumptions remain shared. Profiles group records in one local database and share the same app lock. Current household net worth deducts active loans and unpaid card balances. Historical reviews show assets because the app does not maintain a historical balance for every liability.
 
 **More** keeps import, recurring flows, calculators, categories and settings together.
 
@@ -29,16 +29,32 @@ For stocks try `Symbol,ISIN,Quantity,Average Price,LTP`. Select the type explici
 - Matching uses owner and category, stock ISIN or fund scheme and folio, with a unique name fallback. Identical repeated rows collapse. Conflicting or ambiguous matches stop the import.
 - **Update existing holdings** updates matching monthly valuations. Turn it off to add only new holdings. Holdings omitted from the file stay in place. An explicit zero is a valid closing value.
 - A statement is a snapshot. It cannot reconstruct historical purchase dates or actual sale proceeds. The first import provides a baseline. Enter correct purchase dates and cash flows for meaningful XIRR.
-- **Import → Import portfolio snapshot · JSON** opens a file picker and a paste option. Check the month, holding count, balance and recurring items. The preview adds the rows and ignores any stale header total. A settled loan with a zero closing value stays in history and contributes no principal to assets or cost. Legacy holdings without an owner go to **Me**. Matching recurring items update by type and name.
+- **Import → Import portfolio snapshot · JSON** opens a file picker and a paste option. Check the month, holding count, balance and recurring items. The preview adds the rows and ignores any stale header total. A settled loan with a zero closing value stays in history and contributes no principal to assets or cost. Older files without owner IDs use the selected person, or **Me** in Household. A file with conflicting owner IDs is rejected in an individual view. Use Household to import a file with multiple existing profiles. Recurring items match by owner, type and name.
 - Snapshot files only restore the fields they contain. Check missing bond schedules, TDS rates and purchase dates in Entry. A full backup is needed for other profiles, receipts and payslips.
 - XIRR needs purchase dates. Investments with missing dates still show their rupee gains. Reports compare recorded balances and cash flows through the selected period. Planned SIPs do not count as a second deposit.
 - The equity sale scenario covers dated Indian shares and ELSS, assuming eligible transactions and an unused annual exemption per taxpayer. It excludes other funds, prior sales, losses, surcharge and cess. Do not add that hypothetical amount to salary tax.
 
+A minimal monthly snapshot can look like this. You can import the same file again after updating a balance.
+
+```json
+{
+  "snapshotId": "2026-06",
+  "holdings": [
+    {"name": "Example fund", "categoryId": "mutual_funds", "investedAmount": 10000, "currentValue": 10750}
+  ],
+  "recurringSips": [
+    {"name": "Example fund SIP", "type": "SIP", "monthlyAmount": 1000, "startMonth": "2026-06"}
+  ]
+}
+```
+
 ## Understand the reports
 
-- **Dashboard** shows your selected asset balance and, for the current household, net worth after loans and credit card dues. Choose a comparison period and tap the change to see opening value, deposits and withdrawals. Monthly income and spending remain household figures.
+- **Dashboard** shows your selected asset balance and, for the current month, net worth after loans and credit card dues. Choose a comparison period and tap the change to see opening value, deposits and withdrawals. Income and expenses follow your profile selection.
 - **Investment performance** on Dashboard and Holdings compares investments by percentage. Tap a row to see the rupee calculation. **Since cost** works with a single snapshot. **Monthly** needs two consecutive confirmed balances. The comparison on Holdings follows the search and category filters.
-- **Reports → Summary** separates net salary saved from payslips, investment receipts after TDS, principal returned, investment contributions and expenses. **Cash Flow** compares recurring plans with recorded entries. The plan includes estimated premiums and debt payments. The app cannot confirm a payment from a schedule.
+- **Reports → Summary** opens with a ring chart of investment value by category. Tap a category for its share and amount. Tap one of the last six saved months to compare value and cost. The next chart ranks the largest gains and losses in rupees since purchase. A single statement cannot show a monthly return.
+- **Cash flow** separates net salary saved from payslips, investment receipts after TDS, principal returned, investment contributions and expenses. **Cash Flow** compares recurring plans with recorded entries. The plan includes estimated premiums and debt payments. The app cannot confirm a payment from a schedule.
+- Reveal amounts before exporting. The **PDF** includes the charts, a balance sheet and a paginated list of investments. The **CSV** separates actual receipts from plans and includes monthly values and cost. Both files contain private figures.
 - **Reports → Portfolio → Set my targets** enables allocation comparisons. Existing saved targets are retained.
 
 **Monthly gain** = closing value − opening value − contributions + withdrawals + gross income received. The ranking divides gain by opening value. It is a simple monthly comparison and does not weight the dates of cash flows. Cash balances, copied balances, and holdings without a positive opening value are excluded. Where explicit flows are absent, changes in invested cost approximate capital movements. A scheduled SIP alone is not proof of payment.
@@ -70,4 +86,4 @@ cd Wealth-Management
 
 Gradle 9.3.1 is pinned by the included wrapper. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Android generates a local debug key. A build signed with a different key cannot update an existing installation in place. Back up your data before changing builds. Release signing and optional Firebase features require your own configuration.
 
-Room schema 10 preserves existing salary slips and adds optional professional tax, net pay and meal amounts. Schema 9 adds investment owners, income records, salary slips and annual declarations through a migration from version 8. Full JSON backups include those records. Store exported backups securely. Do not commit real statements, salary documents, local settings, signing files or backups.
+Room schema 11 adds ownership to expenses, recurring flows, loans, policies, cards and cashback. Existing entries default to **Me** and linked flows use the investment owner. Full backups preserve ownership. Room schema 10 preserves existing salary slips and adds optional professional tax, net pay and meal amounts. Schema 9 adds investment owners, income records, salary slips and annual declarations through a migration from version 8. Full JSON backups include those records. Store exported backups securely. Do not commit real statements, salary documents, local settings, signing files or backups.

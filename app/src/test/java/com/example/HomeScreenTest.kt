@@ -67,6 +67,12 @@ class HomeScreenTest {
         capture(view, "dashboard")
         ui.onNodeWithTag("nav_item_insurance").performScrollTo().assertIsDisplayed()
         ui.onNodeWithTag("nav_item_reports").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithTag("switch_profile").performClick()
+        ui.onNodeWithText("Me").performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("switch_profile").performClick()
+        ui.onNodeWithText("All household investments").performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("open_review").performClick()
         ui.waitUntil(30000) { ui.onAllNodesWithText("Returns").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Returns").performClick()
@@ -120,5 +126,64 @@ class HomeScreenTest {
         ui.onNodeWithText("Unrealised gain or loss").assertExists()
         ui.onNodeWithText("Compare all 3 investments").performScrollTo().performClick()
         ui.onNodeWithText("Liquid fund").assertExists()
+    }
+
+    @Test fun exploreChartsAndChangeSelectedMonth() {
+        val categories = listOf("mutual_funds" to "Mutual funds", "epf" to "EPF", "bonds" to "Bonds",
+            "indian_stocks" to "Stocks", "fd" to "Fixed deposits", "ppf" to "PPF").map { (id, label) ->
+            CategoryEntity(id, label, "INVESTMENT", "bank", "#000000")
+        }
+        val names = listOf("Index fund", "Employee PF", "Corporate bond", "Equity portfolio", "Bank deposit", "Public PF")
+        val assets = categories.mapIndexed { i, c ->
+            AssetEntity(id = i + 1L, name = names[i], categoryId = c.id, investmentDate = "2025-05-01")
+        }
+        val snapshots = (1..7).map { MonthlySnapshotEntity("2026-0$it", 2026, it) }
+        val costs = listOf(300000.0, 210000.0, 160000.0, 109000.0, 67000.0, 31000.0)
+        val returns = listOf(74680.0, 8930.0, -1150.0, -14750.0, 1120.0, 500.0)
+        val values = snapshots.associate { month ->
+            month.id to assets.mapIndexed { i, asset ->
+                val cost = costs[i] * (.4 + .1 * month.month)
+                AssetMonthlyValueEntity(asset.id, month.id, cost + returns[i] * month.month / 6,
+                    cost, contributions = costs[i] / 10)
+            }
+        }
+        val pack = com.example.domain.engine.ReportingAnalyticsEngine.buildComprehensivePack(
+            snapshots = snapshots, allValuesBySnapshot = values, categories = categories,
+            assets = assets, recurringFlows = emptyList(), loans = emptyList(), creditCards = emptyList(),
+            insurancePolicies = emptyList(), expenseBreakdowns = emptyList(), totalMonthlyExpense = 38570.0,
+            monthCashbackEarned = 0.0, monthRefundsReceived = 0.0, fireSettings = com.example.domain.model.FireSettings(),
+            timeGranularity = com.example.domain.model.ReportTimeGranularity.MONTHLY,
+            periodAId = "2026-05", periodBId = "2026-06",
+            comparison = null, dsrThresholdPercent = 40.0, targetRunwayMonths = 6.0, includeNearCashInRunway = true,
+            includeDebtInRunwayBurn = true, customSelectedCategoryIds = emptySet(), customSelectedAssetIds = emptySet(),
+            receipts = listOf(IncomeReceipt("r", 3, "", "2026-06-15", "Interest", 6500.0, 650.0, 10000.0)),
+            salarySlips = listOf(SalarySlip("self", "2026-06", 160000.0, 19000.0, 5500.0, takeHome = 135500.0)))
+        val charts = com.example.domain.model.ReportVisuals(pack)
+        org.junit.Assert.assertEquals(5, charts.allocation.size)
+        org.junit.Assert.assertEquals(100.0, charts.allocation.sumOf { it.percentage }, .001)
+        org.junit.Assert.assertEquals(5850.0, charts.cash[1].amount!!, .01)
+        org.junit.Assert.assertEquals(pack.portfolioReport.performance.currentPortfolioValue,
+            charts.allocation.sumOf { it.amount }, .01)
+        org.junit.Assert.assertEquals("2026-06", charts.history.last().snapshotId)
+        org.junit.Assert.assertEquals("2026-06", pack.netWorthTrend.last().snapshotId)
+        FinancialPrivacyManager.setAmountsVisible(true)
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme {
+                Column(Modifier.fillMaxSize().background(Color(0xFFF3F6F8))
+                    .verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    com.example.ui.screens.reports.InsightsHubTabContent(pack, false) {}
+                }
+            }
+        }
+        ui.onNodeWithTag("allocation_0").assertIsSelected()
+        capture(view, "report")
+        ui.onNodeWithTag("allocation_2").performClick().assertIsSelected()
+        ui.onNodeWithTag("report_month_2026-03").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("Value · Mar 2026").assertExists()
+        ui.onNodeWithText("₹5,850").assertExists()
+        ui.onNodeWithText("TDS withheld").performScrollTo()
+        capture(view, "cashflow")
     }
 }
