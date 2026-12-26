@@ -47,8 +47,19 @@ class HomeScreenTest {
         }
         FinancialPrivacyManager.setHideByDefault(app, false)
         FinancialPrivacyManager.setAmountsVisible(true)
-        ui.setContent { WealthTrackerTheme { MainAppContainer() } }
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme { MainAppContainer() }
+        }
         ui.waitUntil(30000) { ui.onAllNodesWithText("₹7,89,750").fetchSemanticsNodes().isNotEmpty() }
+        ui.runOnIdle {
+            val screen = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(screen))
+            java.io.File("build/reports/dashboard.png").apply { parentFile?.mkdirs() }.outputStream().use {
+                screen.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+            }
+        }
         ui.onNodeWithTag("nav_item_insurance").performScrollTo().assertIsDisplayed()
         ui.onNodeWithTag("nav_item_reports").performScrollTo().assertIsDisplayed()
         ui.onNodeWithTag("open_review").performClick()
