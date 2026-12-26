@@ -42,7 +42,6 @@ data class DashboardUiState(
     val investments: InvestmentInsights = InvestmentInsights(emptyList()),
     val historicalPoints: List<HistoricalDataPoint> = emptyList(),
     val expenseSummary: ExpenseSummary? = null,
-    val multiRangeGrowths: Map<TimeRangeOption, GrowthMetric> = emptyMap(),
     val categories: List<CategoryEntity> = emptyList(),
     val assets: List<AssetEntity> = emptyList(),
     val currentValues: List<AssetMonthlyValueEntity> = emptyList(),
@@ -506,7 +505,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     allocations = emptyList(),
                     historicalPoints = emptyList(),
                     expenseSummary = null,
-                    multiRangeGrowths = emptyMap(),
                     recurringSummary = RecurringCashFlowSummary(),
                     currentValues = emptyList()
                 )
@@ -532,13 +530,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             val investmentIds = state.assets.filter { it.categoryId in included }.map { it.id }.toSet()
             val review = ReviewLedger(state.assets, repository.getAllAssetValuesList(), state.categories, receipts).month(period)
 
-            // Multi range metrics (1M, 3M, 6M, 12M, All)
-            val multiMetrics = mutableMapOf<TimeRangeOption, GrowthMetric>()
-            TimeRangeOption.values().forEach { range ->
-                val s = repository.calculatePortfolioSummary(snapId, view, range)
-                multiMetrics[range] = s.growth
-            }
-
             val forecast = FireCalculator.calculateForecast(state.fireSettings, summary.totalValue)
 
             _uiState.update {
@@ -553,7 +544,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     historicalPoints = historical,
                     expenseSummary = expenseSum,
                     expenseBreakdowns = expenseBreakdowns,
-                    multiRangeGrowths = multiMetrics,
                     recurringSummary = recurringSum,
                     currentValues = values
                 )
