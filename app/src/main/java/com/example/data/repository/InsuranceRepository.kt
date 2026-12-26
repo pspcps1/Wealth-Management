@@ -11,10 +11,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class InsuranceRepository(private val insuranceDao: InsuranceDao) {
+class InsuranceRepository(private val insuranceDao: InsuranceDao,
+    private val ownerId: String? = null
+) {
 
-    val allPolicies: Flow<List<InsuranceEntity>> = insuranceDao.getAllPolicies()
-    val activePolicies: Flow<List<InsuranceEntity>> = insuranceDao.getActivePolicies()
+    val allPolicies: Flow<List<InsuranceEntity>> = insuranceDao.getAllPolicies().map { rows ->
+        rows.filter { ownerId == null || it.ownerId == ownerId }
+    }
+    val activePolicies: Flow<List<InsuranceEntity>> = insuranceDao.getActivePolicies().map { rows ->
+        rows.filter { ownerId == null || it.ownerId == ownerId }
+    }
 
     val insuranceShieldSummary: Flow<InsuranceShieldSummary> = allPolicies.map { policies ->
         val active = policies.filter { it.isActive }
@@ -68,9 +74,11 @@ class InsuranceRepository(private val insuranceDao: InsuranceDao) {
 
     suspend fun savePolicy(policy: InsuranceEntity): Long {
         return if (policy.id == 0L) {
-            insuranceDao.insertPolicy(policy)
+            insuranceDao.insertPolicy(policy.copy(ownerId = ownerId ?: policy.ownerId))
         } else {
-            insuranceDao.updatePolicy(policy)
+            val existing = requireNotNull(insuranceDao.getPolicyById(policy.id))
+            require(ownerId == null || existing.ownerId == ownerId)
+            insuranceDao.updatePolicy(policy.copy(ownerId = existing.ownerId))
             policy.id
         }
     }
@@ -78,6 +86,8 @@ class InsuranceRepository(private val insuranceDao: InsuranceDao) {
     suspend fun deletePolicy(id: Long) {
         insuranceDao.deletePolicyById(id)
     }
+
+    fun forOwner(id: String?) = InsuranceRepository(insuranceDao, id)
 
     companion object {
         @Volatile
