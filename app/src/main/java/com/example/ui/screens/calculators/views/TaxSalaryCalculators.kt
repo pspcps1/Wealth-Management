@@ -25,10 +25,10 @@ import kotlin.math.pow
 // -------------------------------------------------------------
 @Composable
 fun IncomeTaxCalculatorView(prefillData: CalculatorAutoPrefillData) {
-    var grossSalaryText by remember { mutableStateOf("1200000") }
-    var sec80cText by remember { mutableStateOf("150000") }
-    var sec80dText by remember { mutableStateOf("25000") }
-    var hraDeductionText by remember { mutableStateOf("100000") }
+    var grossSalaryText by remember { mutableStateOf("") }
+    var sec80cText by remember { mutableStateOf("") }
+    var sec80dText by remember { mutableStateOf("") }
+    var hraDeductionText by remember { mutableStateOf("") }
     var homeLoanInterestText by remember { mutableStateOf("0") }
 
     val grossSalary = grossSalaryText.toDoubleOrNull() ?: 0.0
@@ -107,34 +107,27 @@ fun IncomeTaxCalculatorView(prefillData: CalculatorAutoPrefillData) {
 // -------------------------------------------------------------
 @Composable
 fun SalaryTakeHomeCalculatorView(prefillData: CalculatorAutoPrefillData) {
-    var ctcText by remember { mutableStateOf("1200000") }
-    var bonusText by remember { mutableStateOf("100000") }
-    var professionalTaxText by remember { mutableStateOf("200") }
-
-    val ctc = ctcText.toDoubleOrNull() ?: 0.0
-    val bonus = bonusText.toDoubleOrNull() ?: 0.0
-    val pTax = professionalTaxText.toDoubleOrNull() ?: 200.0
-
-    val annualFixed = (ctc - bonus).coerceAtLeast(0.0)
-    val monthlyGross = annualFixed / 12.0
-    val basicPay = monthlyGross * 0.50 // Standard 50% basic
-    val employeePf = (basicPay * 0.12).coerceAtMost(1800.0 * 2) // Monthly PF
-    val approxMonthlyTds = (monthlyGross * 0.08) // Approximate TDS estimate
-    val monthlyInHand = (monthlyGross - employeePf - pTax - approxMonthlyTds).coerceAtLeast(0.0)
+    var grossText by remember { mutableStateOf("") }
+    var pfText by remember { mutableStateOf("") }
+    var professionalTaxText by remember { mutableStateOf("") }
+    var tdsText by remember { mutableStateOf("") }
+    var otherText by remember { mutableStateOf("") }
+    val monthlyGross = grossText.toDoubleOrNull() ?: 0.0
+    val employeePf = pfText.toDoubleOrNull() ?: 0.0
+    val pTax = professionalTaxText.toDoubleOrNull() ?: 0.0
+    val tds = tdsText.toDoubleOrNull() ?: 0.0
+    val other = otherText.toDoubleOrNull() ?: 0.0
+    val monthlyInHand = monthlyGross - employeePf - pTax - tds - other
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            CalculatorTextInput("Annual Cost to Company (CTC)", ctcText, { ctcText = it }, prefix = "₹ ")
-        }
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(modifier = Modifier.weight(1f)) {
-                    CalculatorTextInput("Annual Bonus / Variable", bonusText, { bonusText = it }, prefix = "₹ ")
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    CalculatorTextInput("Prof. Tax (Monthly)", professionalTaxText, { professionalTaxText = it }, prefix = "₹ ")
-                }
-            }
+        item { CalculatorTextInput("Monthly gross earnings", grossText, { grossText = it }, prefix = "₹ ") }
+        item { CalculatorTextInput("Employee PF", pfText, { pfText = it }, prefix = "₹ ") }
+        item { CalculatorTextInput("Salary TDS", tdsText, { tdsText = it }, prefix = "₹ ") }
+        item { CalculatorTextInput("Professional tax", professionalTaxText, { professionalTaxText = it }, prefix = "₹ ") }
+        item { CalculatorTextInput("Meal and other deductions", otherText, { otherText = it }, prefix = "₹ ") }
+        if (monthlyInHand < 0) {
+            item { Text("Deductions exceed gross pay. Check the monthly amounts.") }
+            return@LazyColumn
         }
         item {
             Card(
@@ -149,8 +142,9 @@ fun SalaryTakeHomeCalculatorView(prefillData: CalculatorAutoPrefillData) {
                     HorizontalDivider(color = Color(0xFFE2E8F0))
                     MetricDetailRow("Monthly Gross Salary", CurrencyFormatter.formatInr(monthlyGross) + " / mo")
                     MetricDetailRow("Employee PF Contribution", "- ${CurrencyFormatter.formatInr(employeePf)} / mo")
-                    MetricDetailRow("Estimated Monthly TDS", "- ${CurrencyFormatter.formatInr(approxMonthlyTds)} / mo")
-                    MetricDetailRow("Professional Tax", "- ₹${pTax.toInt()} / mo")
+                    MetricDetailRow("Salary TDS", "- ${CurrencyFormatter.formatInr(tds)} / mo")
+                    MetricDetailRow("Professional Tax", "- ${CurrencyFormatter.formatInr(pTax)} / mo")
+                    MetricDetailRow("Meal and other deductions", "- ${CurrencyFormatter.formatInr(other)} / mo")
                 }
             }
         }

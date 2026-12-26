@@ -270,7 +270,10 @@ data class SalarySlip(
     val month: String,
     val gross: Double,
     val tds: Double,
-    val employeePf: Double
+    val employeePf: Double,
+    val professionalTax: Double? = null,
+    val takeHome: Double? = null,
+    val meal: Double? = null
 )
 
 @Entity(tableName = "tax_plans", primaryKeys = ["ownerId", "year"])

@@ -67,6 +67,27 @@ class WealthReviewTest {
         assertNull(PaySlipReader.parse("Gross salary 30000\nGross salary 60000").gross)
     }
 
+    @Test fun actualPayIsSeparateFromFullPayAndMealIsNotAddedTwice() {
+        val slip = PaySlipReader.parse("""
+            Payslip for the month of June 2026
+            Earnings Full Actual Deductions Actual
+            BASIC 100000 90000 PF 6000
+            HRA 30000 27000 PROF TAX 150
+            ALLOWANCE 10000 9000 INCOME TAX 7300
+            MEAL COUPON 3000 2700 MEAL DEDUCTION 2700
+            Total Earnings:INR. 143000 128700 Total Deductions:INR. 16150
+            Net Pay for the month ( Total Earnings - Total Deductions): 112550
+        """.trimIndent())
+        assertEquals(SlipDraft("2026-06",128700.0,7300.0,6000.0,112550.0,2700.0,16150.0,150.0), slip)
+        val saved = SalarySlip("self", slip.month!!, slip.gross!!, slip.tds!!, slip.pf!!,
+            slip.professionalTax, slip.takeHome, slip.meal)
+        val estimate = SalaryTax.calculate(TaxPlan("self",2026), listOf(saved), emptyList())
+        assertEquals(1544400.0, estimate.salary, .01)
+        assertEquals(1469400.0, estimate.newRegime.taxable,.01)
+        assertEquals(1488250.0, estimate.oldRegime.taxable,.01)
+        assertEquals(7300.0, estimate.newRegime.credits,.01)
+    }
+
     @Test fun salaryTaxHandlesRebateAndMarginalRelief() {
         fun tax(pay: Double) = SalaryTax.calculate(salary.copy(annualSalary = pay), emptyList(), emptyList())
         assertEquals(0.0, tax(1275000.0).newRegime.tax, .01)
