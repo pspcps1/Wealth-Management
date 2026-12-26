@@ -1308,7 +1308,7 @@ fun SettingsScreen(
                                     color = HighDensityTextPrimary
                                 )
                                 Text(
-                                    text = "Populates 8 months of historical data (Jan 2026 - Aug 2026)",
+                                    text = "Latest 8 months including this month",
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                     color = HighDensityTextSecondary
                                 )
@@ -1316,7 +1316,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Includes realistic balances across Mutual Funds, Indian Stocks, US Stocks, Digital Gold, EPF, NPS, Sodexo, monthly SIPs, expenses, active loans, and insurance policies to experience all charts and protection dashboards.",
+                            text = "Explore a separate sample portfolio. Your existing balances stay in place. Sample entries disappear when you exit the demo.",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary
                         )

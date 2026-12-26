@@ -29,8 +29,9 @@ data class ReviewState(
     val current = history.last()
 }
 
-class WealthViewModel(application: Application) : AndroidViewModel(application) {
-    private val db = AppDatabase.getInstance(application)
+class WealthViewModel @JvmOverloads constructor(application: Application,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
     private val repo = PortfolioRepository(db)
     private val dao = db.portfolioDao()
     val owner = MutableStateFlow<String?>(null)

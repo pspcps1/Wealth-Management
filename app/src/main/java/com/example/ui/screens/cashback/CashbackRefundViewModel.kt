@@ -1,6 +1,7 @@
 package com.example.ui.screens.cashback
 
 import android.app.Application
+import com.example.data.local.AppDatabase
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.CashbackRefundEntity
@@ -68,9 +69,11 @@ data class CashbackRefundUiState(
         get() = "$selectedYear"
 }
 
-class CashbackRefundViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class CashbackRefundViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val repository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
+    private val repository = CashbackRefundRepository(db.cashbackRefundDao(), scopeOwner)
     private val prefs = application.getSharedPreferences("cashback_custom_sources_prefs", android.content.Context.MODE_PRIVATE)
 
     private val _customPlatforms = MutableStateFlow<Set<String>>(loadCustomPlatforms())

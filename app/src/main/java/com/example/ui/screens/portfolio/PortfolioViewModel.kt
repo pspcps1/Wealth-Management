@@ -60,9 +60,10 @@ data class PortfolioUiState(
     val totalReturnPercentage: Double? = null
 )
 
-class PortfolioViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class PortfolioViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db)
 
     var ownerId: String? = scopeOwner

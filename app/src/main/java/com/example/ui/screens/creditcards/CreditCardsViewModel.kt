@@ -1,6 +1,7 @@
 package com.example.ui.screens.creditcards
 
 import android.app.Application
+import com.example.data.local.AppDatabase
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -64,10 +65,12 @@ data class CreditCardsUiState(
     val messageToast: String? = null
 )
 
-class CreditCardsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class CreditCardsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val cardRepository = CreditCardRepository.getInstance(application).forOwner(scopeOwner)
-    private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
+    private val cardRepository = CreditCardRepository(db.creditCardDao(), application, scopeOwner)
+    private val cashbackRepository = CashbackRefundRepository(db.cashbackRefundDao(), scopeOwner)
     private val profileRepository = UserProfileRepository(application)
 
     private val _uiState = MutableStateFlow(CreditCardsUiState())

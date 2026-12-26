@@ -56,15 +56,16 @@ data class DashboardUiState(
     val selectedExpenseRange: ExpenseComparisonRange = ExpenseComparisonRange.ONE_MONTH
 )
 
-class DashboardViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class DashboardViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db, scopeOwner)
     private val profileRepository = UserProfileRepository(application)
     private val fireSettingsRepository = FireSettingsRepository(application)
-    private val loanRepository = LoanRepository.getInstance(application).forOwner(scopeOwner)
-    private val insuranceRepository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
-    private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
+    private val loanRepository = LoanRepository(db.loanDao(), scopeOwner)
+    private val insuranceRepository = InsuranceRepository(db.insuranceDao(), scopeOwner)
+    private val cashbackRepository = CashbackRefundRepository(db.cashbackRefundDao(), scopeOwner)
 
     private val _uiState = MutableStateFlow(DashboardUiState(isHousehold = scopeOwner == null))
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()

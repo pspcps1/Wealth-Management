@@ -1,6 +1,10 @@
 package com.example.ui.screens.settings
 
 import android.app.Application
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.room.Room
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
@@ -146,17 +150,37 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private val _demo = MutableStateFlow<DemoLedger?>(null)
+    internal val demo = _demo.asStateFlow()
+
     fun seedDemoData() {
+        if (_uiState.value.isOperating || _demo.value != null) return
+        _uiState.update { it.copy(isOperating = true) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isOperating = true) }
-            DatabaseInitializer.seedSampleData(db)
-            _uiState.update {
-                it.copy(
-                    isOperating = false,
-                    operationSuccessMessage = "Successfully seeded 8 months of realistic portfolio, SIPs and expense demo data (Jan 2026 - Aug 2026)!"
-                )
+            val sample = Room.inMemoryDatabaseBuilder(getApplication(), AppDatabase::class.java).build()
+            try {
+                DatabaseInitializer.seedSampleData(sample)
+                _demo.value = DemoLedger(sample)
+            } catch (error: Exception) {
+                sample.close()
+                if (error is CancellationException) throw error
+                _uiState.update { it.copy(operationSuccessMessage = "Could not open sample data. Your portfolio is unchanged.") }
+            } finally {
+                _uiState.update { it.copy(isOperating = false) }
             }
         }
+    }
+
+    fun exitDemo() {
+        val session = _demo.value ?: return
+        _demo.value = null
+        session.viewModelStore.clear()
+        session.db.close()
+    }
+
+    override fun onCleared() {
+        exitDemo()
+        super.onCleared()
     }
 
     fun clearAllData() {
@@ -285,4 +309,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun clearMessage() {
         _uiState.update { it.copy(operationSuccessMessage = null) }
     }
+}
+
+/** A separate Room database and screen state. Neither is used for automatic backup. */
+internal class DemoLedger(val db: AppDatabase) : ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
 }

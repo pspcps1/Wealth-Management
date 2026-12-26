@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.example.ui.screens.settings.DemoLedger
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.screens.home.*
@@ -130,32 +132,45 @@ fun MainAppContainer() {
         return
     }
 
+    val settings: SettingsViewModel = viewModel()
+    val demo by settings.demo.collectAsStateWithLifecycle()
+    val screenOwner = demo ?: checkNotNull(LocalViewModelStoreOwner.current)
+    key(demo != null) {
+        CompositionLocalProvider(LocalViewModelStoreOwner provides screenOwner) {
+            PortfolioNavigation(settings, demo)
+        }
+    }
+}
+
+@Composable
+private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: DemoLedger?) {
+    val context = LocalContext.current
+    val db = demo?.db ?: AppDatabase.getInstance(context)
+    val application = context.applicationContext as android.app.Application
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val wealth: WealthViewModel = viewModel()
+    val wealth: WealthViewModel = viewModel { WealthViewModel(application, db) }
     val owner by wealth.owner.collectAsStateWithLifecycle()
     val month by wealth.month.collectAsStateWithLifecycle()
     val family by wealth.family.collectAsStateWithLifecycle()
     val person = family.people.find { it.id == owner }
-    val application = context.applicationContext as android.app.Application
     var profilePicker by remember { mutableStateOf(false) }
     if (profilePicker) Profiles(family.people, owner, wealth) { profilePicker = false }
 
     // Capture the owner for every write, including work that finishes after a switch.
-    val dashboardViewModel: DashboardViewModel = viewModel(key = "Dashboard:$owner") { DashboardViewModel(application, owner) }
-    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel(key = "MonthlyUpdate:$owner") { MonthlyUpdateViewModel(application, owner) }
-    val portfolioViewModel: PortfolioViewModel = viewModel(key = "Portfolio:$owner") { PortfolioViewModel(application, owner) }
-    val expensesViewModel: ExpensesViewModel = viewModel(key = "Expenses:$owner") { ExpensesViewModel(application, owner) }
-    val reportsViewModel: ReportsViewModel = viewModel(key = "Reports:$owner") { ReportsViewModel(application, owner) }
-    val categoriesViewModel: CategoriesViewModel = viewModel()
-    val settingsViewModel: SettingsViewModel = viewModel()
-    val recurringViewModel: RecurringCashFlowViewModel = viewModel(key = "RecurringCashFlow:$owner") { RecurringCashFlowViewModel(application, owner) }
-    val loansViewModel: LoansViewModel = viewModel(key = "Loans:$owner") { LoansViewModel(application, owner) }
-    val insuranceViewModel: InsuranceViewModel = viewModel(key = "Insurance:$owner") { InsuranceViewModel(application, owner) }
-    val creditCardsViewModel: CreditCardsViewModel = viewModel(key = "CreditCards:$owner") { CreditCardsViewModel(application, owner) }
-    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel(key = "CashbackRefund:$owner") { CashbackRefundViewModel(application, owner) }
+    val dashboardViewModel: DashboardViewModel = viewModel(key = "Dashboard:$owner") { DashboardViewModel(application, owner, db) }
+    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel(key = "MonthlyUpdate:$owner") { MonthlyUpdateViewModel(application, owner, db) }
+    val portfolioViewModel: PortfolioViewModel = viewModel(key = "Portfolio:$owner") { PortfolioViewModel(application, owner, db) }
+    val expensesViewModel: ExpensesViewModel = viewModel(key = "Expenses:$owner") { ExpensesViewModel(application, owner, db) }
+    val reportsViewModel: ReportsViewModel = viewModel(key = "Reports:$owner") { ReportsViewModel(application, owner, db) }
+    val categoriesViewModel: CategoriesViewModel = viewModel { CategoriesViewModel(application, db) }
+    val recurringViewModel: RecurringCashFlowViewModel = viewModel(key = "RecurringCashFlow:$owner") { RecurringCashFlowViewModel(application, owner, db) }
+    val loansViewModel: LoansViewModel = viewModel(key = "Loans:$owner") { LoansViewModel(application, owner, db) }
+    val insuranceViewModel: InsuranceViewModel = viewModel(key = "Insurance:$owner") { InsuranceViewModel(application, owner, db) }
+    val creditCardsViewModel: CreditCardsViewModel = viewModel(key = "CreditCards:$owner") { CreditCardsViewModel(application, owner, db) }
+    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel(key = "CashbackRefund:$owner") { CashbackRefundViewModel(application, owner, db) }
     val coroutineScope = rememberCoroutineScope()
 
     // Daily Auto-Backup: Prompt user on first run & trigger background daily backup
@@ -166,11 +181,10 @@ fun MainAppContainer() {
         )
     }
 
-    LaunchedEffect(isUnlocked) {
-        if (isUnlocked && AutoBackupManager.isAutoBackupEnabled(context)) {
+    LaunchedEffect(demo) {
+        if (demo == null && AutoBackupManager.isAutoBackupEnabled(context)) {
             withContext(Dispatchers.IO) {
                 try {
-                    val db = AppDatabase.getInstance(context)
                     AutoBackupManager.checkAndPerformDailyBackup(
                         context = context.applicationContext,
                         repository = PortfolioRepository(db),
@@ -182,7 +196,7 @@ fun MainAppContainer() {
         }
     }
 
-    if (showAutoBackupPrompt && currentRoute == Screen.Settings.route) {
+    if (demo == null && showAutoBackupPrompt && currentRoute == Screen.Settings.route) {
         AutoBackupPermissionPromptDialog(
             onDismiss = { showAutoBackupPrompt = false },
             onEnabled = {
@@ -190,7 +204,6 @@ fun MainAppContainer() {
                 settingsViewModel.setDailyAutoBackupEnabled(true)
                 coroutineScope.launch {
                     try {
-                        val db = AppDatabase.getInstance(context)
                         val result = withContext(Dispatchers.IO) {
                             AutoBackupManager.checkAndPerformDailyBackup(
                                 context = context.applicationContext,
@@ -258,7 +271,16 @@ fun MainAppContainer() {
     Scaffold(
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
         topBar = {
-            if ((isMainTab && currentRoute != Screen.Review.route) || currentRoute == Screen.RecurringFlows.route) {
+            if (demo != null) {
+                Row(Modifier.fillMaxWidth().background(Color(0xFFFFF2CB)).statusBarsPadding().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Demo · ${person?.name ?: "Household"}", Modifier.weight(1f).clickable { profilePicker = true }
+                        .padding(vertical = 12.dp), color = Color(0xFF624000), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = settingsViewModel::exitDemo, modifier = Modifier.testTag("exit_demo")) {
+                        Text("Exit demo")
+                    }
+                }
+            } else if ((isMainTab && currentRoute != Screen.Review.route) || currentRoute == Screen.RecurringFlows.route) {
                 Surface(color = Color(0xFFE9F6F2)) {
                     Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 44.dp)
                         .clickable { profilePicker = true }.testTag("switch_profile")
@@ -476,7 +498,15 @@ fun MainAppContainer() {
             }
 
             composable(Screen.More.route) {
-                MoreScreen(
+                if (demo != null) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Sample portfolio", style = MaterialTheme.typography.titleLarge)
+                        Text("Exit the demo to access personal settings and backups.")
+                        TextButton({ navController.navigate(Screen.RecurringFlows.route) }) { Text("SIPs & recurring") }
+                        TextButton({ navController.navigate(Screen.Categories.route) }) { Text("Categories") }
+                        TextButton({ navController.navigate(Screen.Calculators.route) }) { Text("Calculators") }
+                    }
+                } else MoreScreen(
                     settingsViewModel = settingsViewModel,
                     portfolioViewModel = portfolioViewModel,
                     onNavigateToCalculators = { navController.navigate(Screen.Calculators.route) },
