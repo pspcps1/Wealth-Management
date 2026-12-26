@@ -45,7 +45,7 @@ fun CashFlowReportSectionContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "MONTHLY CASH-FLOW WATERFALL",
+                        text = "MONTHLY PLAN",
                         style = MaterialTheme.typography.labelSmall,
                         color = Teal400,
                         fontWeight = FontWeight.Bold
@@ -58,7 +58,7 @@ fun CashFlowReportSectionContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("Total Inflows (Income + Cashback)", style = MaterialTheme.typography.labelSmall, color = Slate400)
+                        Text("Expected inflows", style = MaterialTheme.typography.labelSmall, color = Slate400)
                         Text(
                             text = FinancialPrivacyManager.formatInr(wf.netSalaryAndIncome + wf.cashbackAndRefundsReceived, isPrivacyMasked),
                             style = MaterialTheme.typography.titleLarge,
@@ -67,7 +67,7 @@ fun CashFlowReportSectionContent(
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Remaining Free Cash", style = MaterialTheme.typography.labelSmall, color = Slate400)
+                        Text("Estimated surplus", style = MaterialTheme.typography.labelSmall, color = Slate400)
                         val isSurplus = wf.remainingUnallocatedCash >= 0
                         Text(
                             text = FinancialPrivacyManager.formatInr(wf.remainingUnallocatedCash, isPrivacyMasked),
@@ -79,7 +79,7 @@ fun CashFlowReportSectionContent(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Savings & Investment Rate: ${wf.savingsRatePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "N/A"} • Internal Transfers (Excluded from Burn): ${FinancialPrivacyManager.formatInrCompact(cfReport.internalTransfersVolume, isPrivacyMasked)}",
+                    text = "Savings & Investment Rate: ${wf.savingsRatePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "N/A"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = Slate300,
                     fontSize = 11.sp
@@ -95,7 +95,7 @@ fun CashFlowReportSectionContent(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Cash-Flow Waterfall Breakdown",
+                    text = "Expected income and outgoings",
                     style = MaterialTheme.typography.titleSmall,
                     color = Slate900,
                     fontWeight = FontWeight.Bold
@@ -110,11 +110,10 @@ fun CashFlowReportSectionContent(
                 WealthBreakdownRow("6. Debt Interest (Expense Cost)", wf.debtInterestComponent, totalInflow, Color(0xFFDC2626), isPrivacyMasked)
                 WealthBreakdownRow("7. Debt Principal (Liability Reduction)", wf.debtPrincipalComponent, totalInflow, Color(0xFF7C3AED), isPrivacyMasked)
                 WealthBreakdownRow("8. Investment Contributions (SIP / RD)", wf.investmentContributions, totalInflow, Color(0xFF0D9488), isPrivacyMasked)
-                WealthBreakdownRow("9. Internal Transfers (Neutral)", cfReport.internalTransfersVolume, totalInflow, Color(0xFF64748B), isPrivacyMasked)
             }
         }
 
-        // 3. Planned vs Actual (from Recurring Rules)
+        // 3. Scheduled vs recorded
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -122,12 +121,14 @@ fun CashFlowReportSectionContent(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Planned vs Actual (from Recurring Rules)",
+                    text = "Scheduled vs recorded",
                     style = MaterialTheme.typography.titleSmall,
                     color = Slate900,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+                Text("Recorded amounts use saved net pay, receipts and investment deposits, including one-off contributions. Zero means no amount was recorded. EMI and premium schedules are estimates.",
+                    style = MaterialTheme.typography.bodySmall, color = Slate500)
                 cfReport.plannedVsActualItems.forEach { item ->
                     Row(
                         modifier = Modifier
@@ -146,7 +147,7 @@ fun CashFlowReportSectionContent(
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "Actual: ${FinancialPrivacyManager.formatInrCompact(item.actualMonthly, isPrivacyMasked)}",
+                                text = "Recorded  ${FinancialPrivacyManager.formatInrCompact(item.actualMonthly, isPrivacyMasked)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Slate900,
                                 fontWeight = FontWeight.Bold

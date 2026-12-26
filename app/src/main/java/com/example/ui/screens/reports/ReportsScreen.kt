@@ -304,9 +304,8 @@ fun ReportsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(text = tab.emoji, fontSize = 13.sp)
                                     Text(
-                                        text = tab.title,
+                                        text = if (tab == ReportCategoryTab.INSIGHTS) "Summary" else tab.title.substringAfter(". "),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (isSelected) Color.White else Slate700,
                                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold

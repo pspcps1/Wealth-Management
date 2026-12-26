@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.testTag
 import com.example.domain.model.*
 import com.example.ui.components.CurrencyFormatter
 import com.example.ui.theme.*
+import com.example.ui.screens.home.Panel
+import com.example.ui.screens.home.Metric
+import com.example.ui.screens.home.Hint
 import com.example.util.FinancialPrivacyManager
 import java.util.Locale
 import kotlin.math.abs
@@ -144,50 +147,36 @@ fun InsightsHubTabContent(
     onSelectCategory: (ReportCategoryTab) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "EXECUTIVE INSIGHTS & ATTRIBUTION",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Teal400,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${pack.comparisonSnapshotLabel} → ${pack.activeSnapshotLabel}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF1E293B)
-                    ) {
-                        Text(
-                            text = "${pack.insights.size} Active Signals",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Teal400,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Every insight below is derived off-thread from your ledger and explicitly tagged as a Fact, Calculation, Estimate, or Projection.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Slate300,
-                    fontSize = 11.sp
-                )
+        val flow = pack.cashFlowReport
+        val portfolio = pack.portfolioReport.performance
+        fun amount(value: Double) = FinancialPrivacyManager.formatInr(value, isPrivacyMasked)
+        Panel("Household · ${pack.activeSnapshotLabel}") {
+            Metric("Total assets", amount(pack.netWorthReport.totalAssets))
+            Metric("Investment cost", amount(portfolio.investedCapital))
+            Metric("Unrealised gain or loss", amount(portfolio.unrealizedGain),
+                if (portfolio.unrealizedGain < 0) Color(0xFFB53832) else Color(0xFF047857))
+            if (!pack.hasOpeningBalance) Hint("Add an earlier statement to compare changes over time.")
+            TextButton({ onSelectCategory(ReportCategoryTab.PORTFOLIO) }, Modifier.fillMaxWidth()) {
+                Text("Explore investments")
+            }
+        }
+        Panel("Money received and spent") {
+            Metric("Net salary from payslips", flow.salaryRecorded?.let { amount(it) } ?: "No net pay saved")
+            Metric("Investment income after TDS", if (flow.receiptCount > 0)
+                amount(flow.grossReceipts - flow.withholding) else "No receipts")
+            if (flow.receiptCount > 0) {
+                Hint("Gross ${amount(flow.grossReceipts)}  ·  TDS ${amount(flow.withholding)}")
+                if (flow.principalReturned > 0) Metric("Principal returned separately", amount(flow.principalReturned))
+            }
+            if (flow.scheduledInterest > 0) {
+                Metric("Scheduled interest after TDS", amount(flow.scheduledInterest))
+                Hint("Expected payouts are shown separately. Confirm receipts under Review → Income.")
+            }
+            HorizontalDivider()
+            Metric("Investment deposits", amount(flow.actualInvestments))
+            Metric("Recorded expenses", amount(flow.recordedExpenses))
+            TextButton({ onSelectCategory(ReportCategoryTab.CASH_FLOW) }, Modifier.fillMaxWidth()) {
+                Text("Compare scheduled and recorded amounts")
             }
         }
 
@@ -264,7 +253,7 @@ fun WealthReportSectionContent(
                         Text("Period Change", style = MaterialTheme.typography.labelSmall, color = Slate400)
                         val isPos = attr.totalNetWorthChange >= 0
                         Text(
-                            text = (if (isPos) "+" else "") + FinancialPrivacyManager.formatInrCompact(attr.totalNetWorthChange, isPrivacyMasked),
+                            text = if (!pack.hasOpeningBalance) "No baseline" else (if (isPos) "+" else "") + FinancialPrivacyManager.formatInrCompact(attr.totalNetWorthChange, isPrivacyMasked),
                             style = MaterialTheme.typography.titleSmall,
                             color = if (isPos) Emerald400 else Color(0xFFF87171),
                             fontWeight = FontWeight.Bold
@@ -274,8 +263,8 @@ fun WealthReportSectionContent(
             }
         }
 
-        // 2. Net Worth Change Attribution Card (Market vs Contributions vs Debt Reduction)
-        Card(
+        // 2. What changed in assets Card (Market vs Contributions vs Debt Reduction)
+        if (pack.hasOpeningBalance) Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = Color.White),
             border = BorderStroke(1.dp, Slate200)
@@ -288,7 +277,7 @@ fun WealthReportSectionContent(
                 ) {
                     Column {
                         Text(
-                            text = "Net Worth Change Attribution",
+                            text = "What changed in assets",
                             style = MaterialTheme.typography.titleSmall,
                             color = Slate900,
                             fontWeight = FontWeight.Bold
@@ -304,7 +293,7 @@ fun WealthReportSectionContent(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 AttributionRowItem(
-                    label = "Market Movement (Price / NAV Appreciation)",
+                    label = "Balance change after deposits",
                     amount = attr.marketMovementContribution,
                     sharePercent = attr.marketContributionSharePercent,
                     color = Color(0xFF2563EB),
@@ -312,20 +301,15 @@ fun WealthReportSectionContent(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 AttributionRowItem(
-                    label = "New Contributions & Savings (SIPs / RDs)",
+                    label = "Net deposits and withdrawals",
                     amount = attr.capitalAndSavingsContribution,
                     sharePercent = attr.savingsContributionSharePercent,
                     color = Color(0xFF0D9488),
                     isPrivacyMasked = isPrivacyMasked
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                AttributionRowItem(
-                    label = "Debt Principal Reduction (Loan EMIs Paid)",
-                    amount = attr.debtPrincipalReductionContribution,
-                    sharePercent = attr.debtReductionSharePercent,
-                    color = Color(0xFF7C3AED),
-                    isPrivacyMasked = isPrivacyMasked
-                )
+                Text("Loans and card dues use current balances. Repayments cannot be inferred from an EMI schedule.",
+                    style = MaterialTheme.typography.bodySmall, color = Slate500)
             }
         }
 
@@ -500,7 +484,7 @@ fun PortfolioReportSectionContent(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Gains, Passive Income & Benchmark Comparison",
+                    text = "Gains and scheduled income",
                     style = MaterialTheme.typography.titleSmall,
                     color = Slate900,
                     fontWeight = FontWeight.Bold
@@ -590,6 +574,12 @@ fun PortfolioReportSectionContent(
         }
 
         // 2C. Target Asset Allocation & Tax-Smart SIP Rebalancing Worksheet
+        if (rebalance.buckets.isEmpty() && targetAllocations.isNotEmpty()) {
+            Panel("Allocation targets") {
+                Hint("Set your preferred mix to see how your current holdings compare. No target is assumed.")
+                OutlinedButton({ showEditTargetsDialog = true }, Modifier.fillMaxWidth()) { Text("Set my targets") }
+            }
+        }
         if (rebalance.buckets.isNotEmpty()) {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -611,7 +601,7 @@ fun PortfolioReportSectionContent(
                             )
                             Text(
                                 text = if (rebalance.isRebalanceRecommended) {
-                                    "Max drift ${String.format(Locale.US, "%.1f", rebalance.maxAbsoluteDriftPercent)}% — Rebalance via SIP redirect to save STCG/LTCG tax"
+                                    "Max drift ${String.format(Locale.US, "%.1f", rebalance.maxAbsoluteDriftPercent)}% — Review future contributions"
                                 } else {
                                     "Portfolio weights aligned within ±5% target band"
                                 },
@@ -870,10 +860,10 @@ private fun EditRebalanceTargetsDialog(
                         Slider(
                             value = pct,
                             onValueChange = { newVal ->
-                                draftValues = draftValues.toMutableList().also { it[idx] = kotlin.math.round(newVal / 5f) * 5f }
+                                draftValues = draftValues.toMutableList().also { it[idx] = kotlin.math.round(newVal) }
                             },
-                            valueRange = 0f..80f,
-                            steps = 15,
+                            valueRange = 0f..100f,
+                            steps = 99,
                             colors = SliderDefaults.colors(
                                 thumbColor = HighDensityPrimary,
                                 activeTrackColor = HighDensityPrimary
@@ -905,7 +895,7 @@ private fun EditRebalanceTargetsDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = onResetDefaults) {
-                    Text("Reset 45/20/15", color = Slate600)
+                    Text("Clear targets", color = Slate600)
                 }
                 TextButton(onClick = onDismiss) {
                     Text("Cancel", color = Slate600)

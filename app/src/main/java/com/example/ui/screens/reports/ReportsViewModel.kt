@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,7 +103,8 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
                 }
             ) { mainPair, extraPair ->
                 Triple(mainPair.first, mainPair.second, extraPair)
-            }.combine(db.portfolioDao().observeReceipts()) { data, _ -> data }.collect { (core, ledger, extras) ->
+            }.combine(db.portfolioDao().observeReceipts()) { data, _ -> data }
+                .combine(db.portfolioDao().slips()) { data, _ -> data }.collect { (core, ledger, extras) ->
                 val snapshots = core.a
                 val views = core.b
                 val categories = core.c
@@ -330,6 +332,7 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
 
                 val pack = ReportingAnalyticsEngine.buildComprehensivePack(
                     receipts = db.portfolioDao().receipts(),
+                    salarySlips = db.portfolioDao().slips().first(),
                     snapshots = allSnapshots,
                     allValuesBySnapshot = valuesBySnap,
                     categories = allCategories,

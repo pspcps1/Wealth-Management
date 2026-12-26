@@ -466,17 +466,6 @@ fun DashboardScreen(
                     }
                 }
 
-                // Financial Health Pulse: What's Going Good & What Needs Attention
-                if (selectedDashboardMode == "ALL" || selectedDashboardMode == "FIRE") {
-                    item {
-                        FinancialPulseCard(
-                            summary = state.portfolioSummary,
-                            categoryGrowths = state.categoryGrowths,
-                            fireForecast = state.fireForecast
-                        )
-                    }
-                }
-
                 // Liabilities & Protection Shield Section
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "WEALTH" || selectedDashboardMode == "REMINDERS") {
                     item {

@@ -43,7 +43,8 @@ object ReportingAnalyticsEngine {
         customSelectedCategoryIds: Set<String>,
         customSelectedAssetIds: Set<Long>,
         targetAllocations: List<TargetAllocationBucket> = defaultTargetAllocations(),
-        receipts: List<IncomeReceipt> = emptyList()
+        receipts: List<IncomeReceipt> = emptyList(),
+        salarySlips: List<SalarySlip> = emptyList()
     ): ComprehensiveAnalyticsPack {
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
         val targetSnap = sortedSnapshots.find { it.id == periodBId } ?: sortedSnapshots.lastOrNull()
@@ -151,7 +152,7 @@ object ReportingAnalyticsEngine {
 
         // 3. DEBT ENGINE
         val payouts = assets.filter { it.status == "ACTIVE" }.flatMap { IncomeSchedule.payouts(it, period) }
-        val activeRecFlows = recurringFlows.filterNot { it.type == "INTEREST_PAYOUT" && it.notes.startsWith("Auto-synced") }
+        val activeRecFlows = recurringFlows.filterNot { it.type in setOf("INTEREST_PAYOUT", "PRINCIPAL_PAYOUT") && it.notes.startsWith("Auto-synced") }
             .map { it.copy(monthlyAmount = it.amountDue(period.toString())) }
         val recurringSummary = RecurringCashFlowSummary(
             totalActiveSipAmount = activeRecFlows.filter { it.type == "SIP" || it.type == "RECURRING_INVESTMENT" || it.type == "PPF_EPF_CONTRIBUTION" }.sumOf { it.monthlyAmount },
@@ -193,27 +194,22 @@ object ReportingAnalyticsEngine {
         val cashFlowDeepDive = buildCashFlowDeepDive(
             waterfall = waterfall,
             recurringSummary = recurringSummary,
-            currentValues = currentValues,
-            previousValues = previousValues,
+            currentValues = currentValues.filter { it.assetId in investmentIds },
+            receipts = receipts.filter { it.receivedDate.take(7) == period.toString() },
+            salarySlips = salarySlips.filter { it.month == period.toString() },
+            recordedExpenses = totalMonthlyExpense,
             expenseBreakdowns = expenseBreakdowns
         )
 
-        // Net Worth Attribution (Market Movement vs Capital/Savings vs Debt Principal Reduction)
-        val nwChange = netWorthReport.trueNetWorth - prevNetWorthReport.trueNetWorth
-        val prevValByAsset = previousValues.associateBy { it.assetId }
-        val currValByAsset = currentValues.associateBy { it.assetId }
-        var capitalContributedInPeriod = 0.0
-        for (asset in assets.filter { it.status == "ACTIVE" && it.categoryId != "money_lent" }) {
-            val cInv = currValByAsset[asset.id]?.investedAmount ?: 0.0
-            val pInv = prevValByAsset[asset.id]?.investedAmount ?: 0.0
-            if (cInv > 0.0 && pInv > 0.0 && cInv >= pInv) {
-                capitalContributedInPeriod += (cInv - pInv)
-            }
-        }
-        if (capitalContributedInPeriod <= 0.0) {
-            capitalContributedInPeriod = waterfall.investmentContributions
-        }
-        val debtReducedInPeriod = debtMetrics.totalMonthlyLoanPrincipal
+        // Current loan and card balances cannot prove a repayment in a prior month.
+        val hasOpening = baselineSnap != null && baselineSnap.id < period.toString() && previousValues.isNotEmpty()
+        val nwChange = if (hasOpening) netWorthReport.totalAssets - prevNetWorthReport.totalAssets else 0.0
+        val lastValues = previousValues.associateBy { it.assetId }.toMutableMap()
+        val capitalContributedInPeriod = if (!hasOpening) 0.0 else history
+            .filter { it.id > baselineSnap!!.id }
+            .flatMap { allValuesBySnapshot[it.id].orEmpty() }
+            .sumOf { row -> row.capital(lastValues.put(row.assetId, row)).net }
+        val debtReducedInPeriod = 0.0
         val marketMovementInPeriod = nwChange - capitalContributedInPeriod - debtReducedInPeriod
         val absTotalBasis = (abs(marketMovementInPeriod) + abs(capitalContributedInPeriod) + abs(debtReducedInPeriod)).coerceAtLeast(1.0)
 
@@ -222,7 +218,7 @@ object ReportingAnalyticsEngine {
             startingNetWorth = prevNetWorthReport.trueNetWorth,
             endingNetWorth = netWorthReport.trueNetWorth,
             totalNetWorthChange = nwChange,
-            totalChangePercent = if (prevNetWorthReport.trueNetWorth > 0.0) (nwChange / prevNetWorthReport.trueNetWorth) * 100.0 else null,
+            totalChangePercent = if (hasOpening && prevNetWorthReport.trueNetWorth > 0.0) (nwChange / prevNetWorthReport.trueNetWorth) * 100.0 else null,
             marketMovementContribution = marketMovementInPeriod,
             capitalAndSavingsContribution = capitalContributedInPeriod,
             debtPrincipalReductionContribution = debtReducedInPeriod,
@@ -322,6 +318,7 @@ object ReportingAnalyticsEngine {
 
         return ComprehensiveAnalyticsPack(
             activeSnapshotLabel = activeLabel,
+            hasOpeningBalance = hasOpening,
             comparisonSnapshotLabel = compLabel,
             timeGranularity = timeGranularity,
             netWorthReport = netWorthReport,
@@ -336,16 +333,16 @@ object ReportingAnalyticsEngine {
             protectionReport = protectionReport,
             taxReport = taxReport,
             customReport = customReport,
-            insights = insights
+            insights = insights.filter { hasOpening || it.id != "insight_nw_attribution" }
         )
     }
 
     fun defaultTargetAllocations(): List<TargetAllocationBucket> = listOf(
-        TargetAllocationBucket("EQUITY", "Equity & Mutual Funds", 45.0, "#2563EB"),
-        TargetAllocationBucket("FIXED_INCOME", "Fixed Income (FD/RD/Bonds)", 20.0, "#0D9488"),
-        TargetAllocationBucket("RETIREMENT", "Retirement (EPF/PPF/NPS)", 15.0, "#7C3AED"),
-        TargetAllocationBucket("GOLD_ALT", "Gold, Property & Digital", 10.0, "#F59E0B"),
-        TargetAllocationBucket("LIQUID", "Liquid Cash & Near-Cash", 10.0, "#0EA5E9")
+        TargetAllocationBucket("EQUITY", "Equity & Mutual Funds", 0.0, "#2563EB"),
+        TargetAllocationBucket("FIXED_INCOME", "Fixed Income (FD/RD/Bonds)", 0.0, "#0D9488"),
+        TargetAllocationBucket("RETIREMENT", "Retirement (EPF/PPF/NPS)", 0.0, "#7C3AED"),
+        TargetAllocationBucket("GOLD_ALT", "Gold, Property & Digital", 0.0, "#F59E0B"),
+        TargetAllocationBucket("LIQUID", "Liquid Cash & Near-Cash", 0.0, "#0EA5E9")
     )
 
     fun mapCategoryToRebalanceBucket(category: CategoryEntity?, categoryId: String): String {
@@ -373,7 +370,7 @@ object ReportingAnalyticsEngine {
 
         val bucketTotals = mutableMapOf<String, Double>()
         for (asset in assets.filter { it.status == "ACTIVE" && it.categoryId != "money_lent" }) {
-            val v = (valByAssetId[asset.id]?.value ?: asset.initialInvestedAmount).coerceAtLeast(0.0)
+            val v = (valByAssetId[asset.id]?.value ?: 0.0).coerceAtLeast(0.0)
             if (v <= 0.0) continue
             val bucketId = mapCategoryToRebalanceBucket(catById[asset.categoryId], asset.categoryId)
             bucketTotals[bucketId] = (bucketTotals[bucketId] ?: 0.0) + v
@@ -381,7 +378,8 @@ object ReportingAnalyticsEngine {
 
         val totalValue = bucketTotals.values.sum()
         val effectiveTargets = targetAllocations.ifEmpty { defaultTargetAllocations() }
-        val targetSum = effectiveTargets.sumOf { it.targetPercent.coerceAtLeast(0.0) }.takeIf { it > 0.0 } ?: 100.0
+        val targetSum = effectiveTargets.sumOf { it.targetPercent.coerceAtLeast(0.0) }
+        if (targetSum == 0.0) return PortfolioRebalancingReport(totalValue, monthlySipBudget)
 
         val rawStatuses = effectiveTargets.map { target ->
             val normalizedTargetPct = (target.targetPercent.coerceAtLeast(0.0) / targetSum) * 100.0
@@ -619,58 +617,32 @@ object ReportingAnalyticsEngine {
         waterfall: MonthlyCashFlowWaterfall,
         recurringSummary: RecurringCashFlowSummary,
         currentValues: List<AssetMonthlyValueEntity>,
-        previousValues: List<AssetMonthlyValueEntity>,
+        receipts: List<IncomeReceipt>,
+        salarySlips: List<SalarySlip>,
+        recordedExpenses: Double,
         expenseBreakdowns: List<ExpenseCategoryBreakdown>
     ): CashFlowDeepDiveReport {
-        val internalTransfers = currentValues.sumOf { abs(it.contributions) + abs(it.withdrawals) } / 2.0
-        val prevByAsset = previousValues.associateBy { it.assetId }
-        var actualInvestedDelta = 0.0
-        for (cv in currentValues) {
-            val pv = prevByAsset[cv.assetId]
-            if (pv != null && cv.investedAmount > pv.investedAmount) {
-                actualInvestedDelta += (cv.investedAmount - pv.investedAmount)
-            }
-        }
-        val plannedInvestments = recurringSummary.totalActiveSipAmount + recurringSummary.totalActiveRdAmount
-        val effectiveActualInvestments = if (actualInvestedDelta > 0.0) actualInvestedDelta else plannedInvestments
-
-        val plannedInflows = waterfall.netSalaryAndIncome
-        val actualInflows = waterfall.netSalaryAndIncome + waterfall.cashbackEarned + waterfall.expenseRefunds
-
+        val plans = recurringSummary.totalActiveSipAmount + recurringSummary.totalActiveRdAmount
+        val contributions = currentValues.sumOf { it.contributions }
+        val salary = salarySlips.mapNotNull { it.takeHome }.takeIf { it.isNotEmpty() }?.sum()
+        val gross = receipts.sumOf { it.gross }
+        val tds = receipts.sumOf { it.tds }
+        val net = gross - tds
+        val scheduled = recurringSummary.totalActiveInterestPayout
         val plannedVsActual = listOf(
-            PlannedVsActualCashFlowItem(
-                label = "Salary & Passive Inflows",
-                plannedMonthly = plannedInflows,
-                actualMonthly = actualInflows,
-                isInflow = true
-            ),
-            PlannedVsActualCashFlowItem(
-                label = "SIP & RD Investments",
-                plannedMonthly = plannedInvestments,
-                actualMonthly = effectiveActualInvestments,
-                isInflow = false
-            ),
-            PlannedVsActualCashFlowItem(
-                label = "Debt Service (EMI Principal + Interest)",
-                plannedMonthly = waterfall.debtInterestComponent + waterfall.debtPrincipalComponent,
-                actualMonthly = waterfall.debtInterestComponent + waterfall.debtPrincipalComponent,
-                isInflow = false
-            ),
-            PlannedVsActualCashFlowItem(
-                label = "Insurance Protection Outflow",
-                plannedMonthly = waterfall.insurancePremiumsMonthly,
-                actualMonthly = waterfall.insurancePremiumsMonthly,
-                isInflow = false
-            )
+            PlannedVsActualCashFlowItem("Net salary from slips", recurringSummary.totalActiveSalary, salary ?: 0.0, isInflow = true),
+            PlannedVsActualCashFlowItem("Passive income after TDS", scheduled, net, isInflow = true),
+            PlannedVsActualCashFlowItem("Investment contributions", plans, contributions, isInflow = false)
         )
-
         return CashFlowDeepDiveReport(
             waterfall = waterfall,
-            internalTransfersVolume = internalTransfers,
-            plannedInflows = plannedInflows,
-            actualInflows = actualInflows,
-            plannedInvestments = plannedInvestments,
-            actualInvestments = effectiveActualInvestments,
+            grossReceipts = gross, withholding = tds, principalReturned = receipts.sumOf { it.principal },
+            salaryRecorded = salary, recordedExpenses = recordedExpenses, scheduledInterest = scheduled,
+            receiptCount = receipts.size,
+            plannedInflows = recurringSummary.totalActiveSalary + scheduled,
+            actualInflows = (salary ?: 0.0) + net,
+            plannedInvestments = plans,
+            actualInvestments = contributions,
             plannedVsActualItems = plannedVsActual,
             categoryExpenses = expenseBreakdowns
         )
@@ -930,14 +902,12 @@ object ReportingAnalyticsEngine {
 
         // 1. Net Worth Attribution Insight (CALCULATION)
         val nwDiffSign = if (attribution.totalNetWorthChange >= 0) "+" else ""
-        val mktPct = String.format(Locale.US, "%.0f", attribution.marketContributionSharePercent)
-        val savPct = String.format(Locale.US, "%.0f", attribution.savingsContributionSharePercent)
         cards.add(
             FinancialInsightCardModel(
                 id = "insight_nw_attribution",
-                title = "Net Worth Attribution",
-                headline = "Your net worth changed $nwDiffSign${CurrencyFormatter.formatInrCompact(attribution.totalNetWorthChange)} (${attribution.periodLabel}) — $mktPct% from market, $savPct% from savings/SIPs",
-                detail = "Market movement: ${CurrencyFormatter.formatInrCompact(attribution.marketMovementContribution)} • Capital added: ${CurrencyFormatter.formatInrCompact(attribution.capitalAndSavingsContribution)} • Debt principal reduced: ${CurrencyFormatter.formatInrCompact(attribution.debtPrincipalReductionContribution)}",
+                title = "What changed",
+                headline = "Assets changed by $nwDiffSign${CurrencyFormatter.formatInrCompact(attribution.totalNetWorthChange)} over ${attribution.periodLabel}",
+                detail = "Net deposits ${CurrencyFormatter.formatInrCompact(attribution.capitalAndSavingsContribution)} · Other balance changes ${CurrencyFormatter.formatInrCompact(attribution.marketMovementContribution)}. Uses cost changes where flows are unavailable.",
                 epistemicType = InsightEpistemicType.CALCULATION,
                 tone = if (attribution.totalNetWorthChange >= 0) InsightTone.POSITIVE else InsightTone.WARNING,
                 targetCategory = ReportCategoryTab.WEALTH
@@ -947,7 +917,7 @@ object ReportingAnalyticsEngine {
         // 2. Debt Service Ratio (DSR) Insight (CALCULATION)
         val dsr = debtReport.metrics.debtServiceRatioPercent ?: 0.0
         val thresh = debtReport.metrics.advisoryDsrThresholdPercent
-        cards.add(
+        if (debtReport.metrics.debtServiceRatioPercent != null) cards.add(
             FinancialInsightCardModel(
                 id = "insight_dsr",
                 title = "Debt Service Ratio (DSR)",
@@ -967,7 +937,7 @@ object ReportingAnalyticsEngine {
         val rw = liquidityReport.effectiveRunwayMonths
         val targetRw = liquidityReport.emergencyReport.targetRunwayMonths
         val rwStatus = if (rw >= targetRw) "above" else "below"
-        cards.add(
+        if (liquidityReport.emergencyReport.totalMonthlySurvivalBurn > 0) cards.add(
             FinancialInsightCardModel(
                 id = "insight_runway",
                 title = "Emergency Liquidity Runway",

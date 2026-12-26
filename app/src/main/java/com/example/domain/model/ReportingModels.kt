@@ -145,7 +145,13 @@ data class PlannedVsActualCashFlowItem(
 
 data class CashFlowDeepDiveReport(
     val waterfall: MonthlyCashFlowWaterfall = MonthlyCashFlowWaterfall(),
-    val internalTransfersVolume: Double = 0.0,
+    val grossReceipts: Double = 0.0,
+    val withholding: Double = 0.0,
+    val principalReturned: Double = 0.0,
+    val salaryRecorded: Double? = null,
+    val recordedExpenses: Double = 0.0,
+    val scheduledInterest: Double = 0.0,
+    val receiptCount: Int = 0,
     val plannedInflows: Double = 0.0,
     val actualInflows: Double = 0.0,
     val plannedInvestments: Double = 0.0,
@@ -272,6 +278,7 @@ data class CustomAdhocFilteredReport(
 
 data class ComprehensiveAnalyticsPack(
     val activeSnapshotLabel: String = "",
+    val hasOpeningBalance: Boolean = false,
     val comparisonSnapshotLabel: String = "",
     val timeGranularity: ReportTimeGranularity = ReportTimeGranularity.MONTHLY,
     val netWorthReport: NetWorthReport = NetWorthReport(),
