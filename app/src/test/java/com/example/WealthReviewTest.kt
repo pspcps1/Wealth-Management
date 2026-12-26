@@ -176,4 +176,25 @@ class WealthReviewTest {
         assertEquals(9375.0, report.estimatedTaxLiability,.01)
         assertNull(report.xirrPercent)
     }
+
+    @Test fun firstStatementCanRankByCostButCannotReportMonthlyReturns() {
+        val fund = AssetEntity(id = 2, categoryId = "mutual_funds", name = "Index")
+        val bank = AssetEntity(id = 3, categoryId = "bank_balance", name = "Bank")
+        val categories = listOf(CategoryEntity("bank_balance", "Bank", "CASH", "bank", "#000000"))
+        val rows = listOf(AssetMonthlyValueEntity(2, "2026-01", 980.0, 1000.0),
+            AssetMonthlyValueEntity(3, "2026-01", 2500.0, 1000.0),
+            AssetMonthlyValueEntity(2, "2026-02", 1500.0, 1500.0, contributions = 500.0))
+        val ledger = ReviewLedger(listOf(fund, bank), rows, categories, emptyList())
+        val first = ledger.month(jan).investments()
+        assertTrue(first.monthly.isEmpty())
+        assertEquals(-2.0, first.sinceCost.single().percent, .001)
+        assertEquals(1, first.missingDates)
+        val second = ledger.month(jan.plusMonths(1)).investments()
+        assertEquals(20.0, second.monthly.single().change, .01)
+        assertEquals(20.0 / 980 * 100, second.monthly.single().percent, .001)
+        assertEquals(0.0, second.sinceCost.single().change, .001)
+        val carried = ledger.month(jan.plusMonths(2)).investments()
+        assertEquals(1, carried.carried)
+        assertTrue(carried.sinceCost.isEmpty() && carried.monthly.isEmpty())
+    }
 }

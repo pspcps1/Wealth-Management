@@ -161,4 +161,29 @@ class LedgerIntegrationTest {
                 assertTrue(it.isNull(it.getColumnIndexOrThrow(column)))
         }
     }
+
+    @Test fun noPlanIsReportedAsPaymentAndNoTargetsAreAssumed() {
+        val month = "2026-04"
+        val asset = AssetEntity(id = 1, name = "Fund", categoryId = "mutual_funds")
+        val values = listOf(AssetMonthlyValueEntity(1, month, 1240.0, 1000.0))
+        val plan = RecurringCashFlowEntity(name = "Fund plan", type = "SIP", startMonth = month, monthlyAmount = 500.0)
+        val pack = com.example.domain.engine.ReportingAnalyticsEngine.buildComprehensivePack(
+            snapshots = listOf(MonthlySnapshotEntity(month, 2026, 4)), allValuesBySnapshot = mapOf(month to values),
+            categories = listOf(CategoryEntity("mutual_funds", "Funds", "INVESTMENT", "bank", "#000000")),
+            assets = listOf(asset), recurringFlows = listOf(plan), loans = emptyList(), creditCards = emptyList(),
+            insurancePolicies = emptyList(), expenseBreakdowns = emptyList(), totalMonthlyExpense = 0.0,
+            monthCashbackEarned = 0.0, monthRefundsReceived = 0.0, fireSettings = com.example.domain.model.FireSettings(),
+            timeGranularity = com.example.domain.model.ReportTimeGranularity.MONTHLY, periodAId = month, periodBId = month,
+            comparison = null, dsrThresholdPercent = 40.0, targetRunwayMonths = 6.0, includeNearCashInRunway = true,
+            includeDebtInRunwayBurn = true, customSelectedCategoryIds = emptySet(), customSelectedAssetIds = emptySet(),
+            receipts = listOf(IncomeReceipt("r", 1, "", "2026-04-15", "Dividend", 50.0, 5.0, 100.0)),
+            salarySlips = listOf(SalarySlip("self", month, 50000.0, 1000.0, 500.0, takeHome = 48500.0)))
+        assertFalse(pack.hasOpeningBalance)
+        assertTrue(pack.rebalancingReport.buckets.isEmpty())
+        assertEquals(500.0, pack.cashFlowReport.plannedInvestments, .01)
+        assertEquals(0.0, pack.cashFlowReport.actualInvestments, .01)
+        assertEquals(48545.0, pack.cashFlowReport.actualInflows, .01)
+        assertEquals(100.0, pack.cashFlowReport.principalReturned, .01)
+        assertEquals(0.0, pack.netWorthAttribution.totalNetWorthChange, .01)
+    }
 }
