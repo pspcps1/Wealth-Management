@@ -78,8 +78,19 @@ object ReportingAnalyticsEngine {
             insurancePolicies = insurancePolicies
         )
 
+        val investmentCategories = categories.filter {
+            it.groupType in setOf("INVESTMENT", "RETIREMENT") &&
+                UnifiedFinancialEngine.classifyCategory(it) !in setOf(
+                    AssetClassification.LIQUID_CASH, AssetClassification.RECEIVABLE_PRINCIPAL,
+                    AssetClassification.ILLIQUID_PROPERTY
+                )
+        }.map { it.id }.toSet()
+        val investments = assets.filter { it.status == "ACTIVE" && it.categoryId in investmentCategories }
+        val investmentIds = investments.map { it.id }.toSet()
+        val history = sortedSnapshots.filter { YearMonth.of(it.year, it.month) <= period }
+        val initialCosts = investments.associate { it.id to it.initialInvestedAmount }
         val netWorthTrend = buildNetWorthTrend(
-            sortedSnapshots = sortedSnapshots,
+            sortedSnapshots = history,
             allValuesBySnapshot = allValuesBySnapshot,
             categories = categories,
             assets = assets,
@@ -89,15 +100,10 @@ object ReportingAnalyticsEngine {
             granularity = timeGranularity
         )
 
-        // 2. PORTFOLIO & PERFORMANCE ENGINE
-        val investmentCategories = categories.filter { it.groupType in setOf("INVESTMENT", "RETIREMENT") }
-            .map { it.id }.toSet()
-        val investments = assets.filter { it.status == "ACTIVE" && it.categoryId in investmentCategories && it.categoryId != "money_lent" }
-        val investmentIds = investments.map { it.id }.toSet()
-        val history = sortedSnapshots.filter { it.id <= period.toString() }
+        // Portfolio value and cost follow the same eligibility and cost rules as performance.
         val credits = receipts.filter { it.assetId in investmentIds }.groupBy { it.receivedDate.take(7) }
         val previous = mutableMapOf<Long, AssetMonthlyValueEntity>()
-        val historicalPoints = history.map { snap ->
+        val historicalPoints = history.filter { !allValuesBySnapshot[it.id].isNullOrEmpty() }.map { snap ->
             val rows = allValuesBySnapshot[snap.id].orEmpty().filter { it.assetId in investmentIds }
             val paid = credits[snap.id].orEmpty()
             val flows = rows.sumOf { row ->
@@ -105,7 +111,11 @@ object ReportingAnalyticsEngine {
                 row.capital(previous.put(row.assetId, row), principal).net
             }
             HistoricalDataPoint(snap.id, snap.year, snap.month, formatSnapshotLabel(snap),
-                portfolioValue = rows.sumOf { it.value }, investedValue = rows.sumOf { it.investedAmount },
+                portfolioValue = rows.sumOf { it.value.coerceAtLeast(0.0) },
+                investedValue = rows.sumOf { row ->
+                    row.investedAmount.takeIf { it > 0 } ?: initialCosts[row.assetId]?.takeIf { it > 0 }
+                        ?: row.value.coerceAtLeast(0.0)
+                },
                 netFlow = flows - paid.sumOf { it.gross })
         }
         val byAsset = history.flatMap { allValuesBySnapshot[it.id].orEmpty() }.groupBy { it.assetId }
@@ -319,6 +329,7 @@ object ReportingAnalyticsEngine {
         return ComprehensiveAnalyticsPack(
             activeSnapshotLabel = activeLabel,
             hasOpeningBalance = hasOpening,
+            investmentHistory = historicalPoints,
             comparisonSnapshotLabel = compLabel,
             timeGranularity = timeGranularity,
             netWorthReport = netWorthReport,
@@ -479,7 +490,8 @@ object ReportingAnalyticsEngine {
                 creditCards = creditCards,
                 insurancePolicies = insurancePolicies
             )
-            val inv = vals.sumOf { it.investedAmount.coerceAtLeast(0.0) }
+            val inv = vals.filter { row -> assets.any { it.id == row.assetId && it.status == "ACTIVE" } }
+                .sumOf { it.investedAmount.coerceAtLeast(0.0) }
             NetWorthTrendPoint(
                 snapshotId = snap.id,
                 label = formatSnapshotLabel(snap),

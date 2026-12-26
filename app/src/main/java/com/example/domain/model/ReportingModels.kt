@@ -293,5 +293,6 @@ data class ComprehensiveAnalyticsPack(
     val protectionReport: ProtectionReport = ProtectionReport(),
     val taxReport: TaxComplianceReport = TaxComplianceReport(),
     val customReport: CustomAdhocFilteredReport = CustomAdhocFilteredReport(),
-    val insights: List<FinancialInsightCardModel> = emptyList()
+    val insights: List<FinancialInsightCardModel> = emptyList(),
+    val investmentHistory: List<HistoricalDataPoint> = emptyList()
 )

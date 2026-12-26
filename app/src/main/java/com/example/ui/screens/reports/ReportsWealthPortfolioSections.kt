@@ -147,40 +147,14 @@ fun InsightsHubTabContent(
     onSelectCategory: (ReportCategoryTab) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val flow = pack.cashFlowReport
-        val portfolio = pack.portfolioReport.performance
-        fun amount(value: Double) = FinancialPrivacyManager.formatInr(value, isPrivacyMasked)
-        Panel("Household · ${pack.activeSnapshotLabel}") {
-            Metric("Total assets", amount(pack.netWorthReport.totalAssets))
-            Metric("Investment cost", amount(portfolio.investedCapital))
-            Metric("Unrealised gain or loss", amount(portfolio.unrealizedGain),
-                if (portfolio.unrealizedGain < 0) Color(0xFFB53832) else Color(0xFF047857))
-            if (!pack.hasOpeningBalance) Hint("Add an earlier statement to compare changes over time.")
-            TextButton({ onSelectCategory(ReportCategoryTab.PORTFOLIO) }, Modifier.fillMaxWidth()) {
-                Text("Explore investments")
+        VisualSummary(pack, isPrivacyMasked, onSelectCategory)
+        var expanded by remember(pack) { mutableStateOf(false) }
+        if (pack.insights.isNotEmpty() && !isPrivacyMasked) {
+            OutlinedButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
+                Text(if (expanded) "Hide notes" else "More details (${pack.insights.size})")
             }
         }
-        Panel("Money received and spent") {
-            Metric("Net salary from payslips", flow.salaryRecorded?.let { amount(it) } ?: "No net pay saved")
-            Metric("Investment income after TDS", if (flow.receiptCount > 0)
-                amount(flow.grossReceipts - flow.withholding) else "No receipts")
-            if (flow.receiptCount > 0) {
-                Hint("Gross ${amount(flow.grossReceipts)}  ·  TDS ${amount(flow.withholding)}")
-                if (flow.principalReturned > 0) Metric("Principal returned separately", amount(flow.principalReturned))
-            }
-            if (flow.scheduledInterest > 0) {
-                Metric("Scheduled interest after TDS", amount(flow.scheduledInterest))
-                Hint("Expected payouts are shown separately. Confirm receipts under Review → Income.")
-            }
-            HorizontalDivider()
-            Metric("Investment deposits", amount(flow.actualInvestments))
-            Metric("Recorded expenses", amount(flow.recordedExpenses))
-            TextButton({ onSelectCategory(ReportCategoryTab.CASH_FLOW) }, Modifier.fillMaxWidth()) {
-                Text("Compare scheduled and recorded amounts")
-            }
-        }
-
-        pack.insights.forEach { insight ->
+        if (expanded && !isPrivacyMasked) pack.insights.forEach { insight ->
             InsightCardItem(
                 insight = insight,
                 isPrivacyMasked = isPrivacyMasked,
