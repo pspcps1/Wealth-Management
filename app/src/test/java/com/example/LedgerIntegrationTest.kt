@@ -162,6 +162,32 @@ class LedgerIntegrationTest {
         }
     }
 
+    @Test fun migrationRetainsExistingBalancesAndAssignsLinkedFlowsToTheInvestor() = runBlocking {
+        val assetId = repo.saveAsset(AssetEntity(name = "Test fund", categoryId = "mutual_funds", ownerId = "other"))
+        val sqlite = db.openHelper.writableDatabase
+        val tables = listOf("expenses", "loans", "credit_cards", "insurance_policies",
+            "cashback_refunds", "recurring_cash_flows")
+        for (table in tables) {
+            sqlite.execSQL("ALTER TABLE $table RENAME TO old_$table")
+            sqlite.execSQL("CREATE TABLE $table (assetId INTEGER, amount REAL NOT NULL)")
+            sqlite.execSQL("INSERT INTO $table VALUES (NULL, 125.50)")
+        }
+        sqlite.execSQL("INSERT INTO recurring_cash_flows VALUES ($assetId, 250.25)")
+        AppDatabase.MIGRATION_10_11.migrate(sqlite)
+        for (table in tables) {
+            sqlite.query("SELECT ownerId, amount FROM $table ORDER BY amount").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("self", it.getString(0))
+                assertEquals(125.50, it.getDouble(1), .001)
+                if (table == "recurring_cash_flows") {
+                    assertTrue(it.moveToNext())
+                    assertEquals("other", it.getString(0))
+                    assertEquals(250.25, it.getDouble(1), .001)
+                }
+            }
+        }
+    }
+
     @Test fun noPlanIsReportedAsPaymentAndNoTargetsAreAssumed() {
         val month = "2026-04"
         val asset = AssetEntity(id = 1, name = "Fund", categoryId = "mutual_funds")
@@ -199,7 +225,7 @@ class LedgerIntegrationTest {
             val result = SnapshotImporter.importSnapshotJson(repo, statement(value), "other")
             assertTrue(result.message, result.success)
         }
-        val mismatch = statement(800).replace(""""categoryId"""", """"ownerId":"self","categoryId"""")
+        val mismatch = statement(800).replace("\"categoryId\"", "\"ownerId\":\"self\",\"categoryId\"")
         assertFalse(SnapshotImporter.importSnapshotJson(repo, mismatch, "other").success)
         assertEquals(2, repo.getAllAssetsList().size)
         val view = PortfolioViewEntity("all", "All", true, "*")
