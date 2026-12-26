@@ -34,10 +34,17 @@ import org.robolectric.annotation.GraphicsMode
 class HomeScreenTest {
     @get:Rule val ui = createComposeRule()
 
+    // Robolectric can reuse the process-wide Room singleton across test methods.
+    private fun freshPortfolio(app: Application): PortfolioRepository {
+        val db = AppDatabase.getInstance(app)
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) { db.clearAllTables() }
+        return PortfolioRepository(db)
+    }
+
     @Test fun reviewHouseholdAndOpenTaxPlan() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val db = AppDatabase.getInstance(app)
-        val repo = PortfolioRepository(db)
+        val repo = freshPortfolio(app)
         val last = YearMonth.now()
         runBlocking {
             repo.ensureDefaults()
@@ -193,7 +200,7 @@ class HomeScreenTest {
         com.example.util.AutoBackupManager.setAutoBackupEnabled(app, false)
         FinancialPrivacyManager.setHideByDefault(app, false)
         FinancialPrivacyManager.setAmountsVisible(true)
-        val original = PortfolioRepository(AppDatabase.getInstance(app))
+        val original = freshPortfolio(app)
         val month = YearMonth.now().toString()
         runBlocking {
             original.ensureDefaults()
