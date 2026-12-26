@@ -318,6 +318,14 @@ fun PortfolioScreen(
                 }
             }
 
+            item {
+                val insights = remember(filteredHoldings) {
+                    com.example.domain.finance.InvestmentInsights(filteredHoldings.mapNotNull { it.performance }.filterNot { it.cash })
+                }
+                com.example.ui.components.InvestmentComparison(insights, state.selectedSnapshotId,
+                    onNavigateToMonthlyUpdate, compact = true)
+            }
+
             // Search Input Field
             item {
                 OutlinedTextField(

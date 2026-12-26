@@ -14,6 +14,7 @@ import com.example.data.repository.PortfolioRepository
 import com.example.data.repository.UserProfile
 import com.example.data.repository.UserProfileRepository
 import com.example.domain.model.*
+import com.example.domain.finance.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,8 @@ data class DashboardUiState(
     val portfolioSummary: PortfolioSummary? = null,
     val categoryGrowths: List<CategoryGrowthItem> = emptyList(),
     val allocations: List<AllocationSlice> = emptyList(),
+    val monthReceipts: List<IncomeReceipt> = emptyList(),
+    val investments: InvestmentInsights = InvestmentInsights(emptyList()),
     val historicalPoints: List<HistoricalDataPoint> = emptyList(),
     val expenseSummary: ExpenseSummary? = null,
     val multiRangeGrowths: Map<TimeRangeOption, GrowthMetric> = emptyMap(),
@@ -56,7 +59,6 @@ data class DashboardUiState(
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getInstance(application)
-    val receipts = db.portfolioDao().observeReceipts()
     private val repository = PortfolioRepository(db)
     private val profileRepository = UserProfileRepository(application)
     private val fireSettingsRepository = FireSettingsRepository(application)
@@ -183,6 +185,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             ) { snapshots, views, categories, assets, flows ->
                 DashboardDataBundle(snapshots, views, categories, assets, flows)
             }.combine(db.portfolioDao().getAllValues()) { bundle, _ -> bundle }
+                .combine(db.portfolioDao().observeReceipts()) { bundle, _ -> bundle }
                 .combine(db.expenseDao().getAllExpenses()) { bundle, _ -> bundle }
                 .collect { bundle ->
                 val snapshots = bundle.snapshots
@@ -517,11 +520,17 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             val summary = repository.calculatePortfolioSummary(snapId, view, state.selectedTimeRange)
             val categories = repository.calculateCategoryGrowth(snapId, view, state.selectedTimeRange)
             val allocations = repository.calculateAssetAllocation(snapId, view)
-            val historical = repository.getHistoricalPoints(view)
+            val historical = repository.getHistoricalPoints(view).filter { it.snapshotId <= snapId }
             val expenseSum = repository.calculateExpenseSummary(snapId, state.selectedExpenseRange)
             val expenseBreakdowns = repository.getExpenseCategoryBreakdown(snapId, state.selectedExpenseRange)
             val recurringSum = repository.calculateRecurringSummary(snapId)
             val values = repository.getValuesBySnapshotList(snapId)
+
+            val period = java.time.YearMonth.parse(snapId)
+            val receipts = db.portfolioDao().receipts()
+            val included = state.categories.filter { repository.isCategoryIncludedInView(it, view) }.map { it.id }.toSet()
+            val investmentIds = state.assets.filter { it.categoryId in included }.map { it.id }.toSet()
+            val review = ReviewLedger(state.assets, repository.getAllAssetValuesList(), state.categories, receipts).month(period)
 
             // Multi range metrics (1M, 3M, 6M, 12M, All)
             val multiMetrics = mutableMapOf<TimeRangeOption, GrowthMetric>()
@@ -536,6 +545,8 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 it.copy(
                     isLoading = false,
                     portfolioSummary = summary,
+                    investments = review.investments(investmentIds),
+                    monthReceipts = review.receipts,
                     fireForecast = forecast,
                     categoryGrowths = categories,
                     allocations = allocations,

@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.collectLatest
 import com.example.domain.finance.AssetXirrSummary
 import com.example.domain.finance.XirrEngine
+import com.example.domain.finance.ReviewLedger
+import com.example.domain.finance.Performance
 import com.example.util.InvestmentImportResult
 import com.example.util.ParsedInvestmentStatement
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +40,7 @@ data class AssetWithHolding(
     val gainLossAmount: Double = currentValue - investedAmount,
     val returnPercentage: Double? = if (investedAmount > 0) ((currentValue - investedAmount) / investedAmount) * 100.0 else null,
     val growthPercentage: Double? = null,
+    val performance: Performance? = null,
     val xirrSummary: AssetXirrSummary? = null
 )
 
@@ -123,13 +126,19 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         } else emptyMap()
 
         val catMap = categories.associateBy { it.id }
-        val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
+        val history = repository.getAllAssetValuesList()
+        val allValuesByAsset = history.groupBy { it.assetId }
         val activeSnap = sortedSnapshots.firstOrNull { it.id == snapshotId } ?: sortedSnapshots.lastOrNull()
         val asOfDate = activeSnap?.let {
             minOf(java.time.YearMonth.parse(it.id).atEndOfMonth(), java.time.LocalDate.now()).toString()
         } ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
-        val receipts = db.portfolioDao().receipts().groupBy { it.assetId }
+        val payments = db.portfolioDao().receipts()
+        val receipts = payments.groupBy { it.assetId }
+        val performance = snapshotId.takeIf { it.isNotEmpty() }?.let {
+            ReviewLedger(assets, history, categories, payments).month(java.time.YearMonth.parse(it))
+                .rows.associateBy { row -> row.asset.id }
+        }.orEmpty()
         val holdings = assets.filter { (ownerId == null || it.ownerId == ownerId) && it.status == "ACTIVE" }.mapNotNull { asset ->
             // Ledger rule: An asset only exists in snapshotId if its start month <= snapshotId
             val assetStartMonth = if (asset.investmentDate.length >= 7) {
@@ -171,7 +180,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 ?: histVals.filter { it.snapshotId < snapshotId }.maxByOrNull { it.snapshotId }?.value
                 ?: 0.0
 
-            val growthPct = if (prevVal > 0) ((curVal - prevVal) / prevVal) * 100.0 else null
+            val performanceRow = performance[asset.id]
 
             val xirrSummary = XirrEngine.calculateAssetXirr(
                 asset = asset,
@@ -192,7 +201,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 investedAmount = effectiveInvested,
                 gainLossAmount = curVal - effectiveInvested,
                 returnPercentage = if (effectiveInvested > 0) ((curVal - effectiveInvested) / effectiveInvested) * 100.0 else null,
-                growthPercentage = growthPct,
+                performance = performanceRow,
+                growthPercentage = performanceRow?.percent,
                 xirrSummary = xirrSummary
             )
         }

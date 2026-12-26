@@ -638,8 +638,7 @@ fun DashboardScreen(
                     }
                 }
                 item {
-                    val receipts by viewModel.receipts.collectAsStateWithLifecycle(initialValue = emptyList())
-                    val received = receipts.filter { it.receivedDate.take(7) == state.selectedSnapshotId }
+                    val received = state.monthReceipts
                     val gross = received.sumOf { it.gross }
                     val tds = received.sumOf { it.tds }
                     val scheduled = state.recurringSummary.totalActiveInterestPayout
@@ -670,6 +669,10 @@ fun DashboardScreen(
                                 CurrencyFormatter.formatInr(state.expenseSummary?.totalExpense ?: 0.0))
                         }
                     }
+                }
+
+                if (state.investments.investments.isNotEmpty()) item {
+                    InvestmentComparison(state.investments, activeSnapshotLabel, onNavigateToMonthlyUpdate)
                 }
 
                 // 5. Segmented Dashboard Focus Filter (Placed directly above the sections it filters)
