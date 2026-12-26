@@ -214,7 +214,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
 
     fun setPeriodB(id: String) {
         _uiState.update { it.copy(periodBId = id) }
-        recomputeAnalyticsPack(force = true)
+        selectTimeGranularity(_uiState.value.timeGranularity)
     }
 
     fun selectPortfolioView(view: PortfolioViewEntity) {

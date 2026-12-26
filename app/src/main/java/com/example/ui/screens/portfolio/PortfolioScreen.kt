@@ -167,7 +167,7 @@ fun PortfolioScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "PORTFOLIO VALUATION",
+                                    text = "TOTAL ASSETS",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.8.sp),
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF5EEAD4)
@@ -212,7 +212,11 @@ fun PortfolioScreen(
                             }
                         }
 
-                        // Bottom row metrics: Invested vs Net Gain
+                        Text("Investment value  ${CurrencyFormatter.formatInr(state.investmentValue)}",
+                            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        if (state.assetsWithHoldings.any { it.performance?.carried == true }) {
+                            Text("Includes carried balances. Confirm them in Entry.", color = Color.White, fontSize = 12.sp)
+                        }
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = Color.White.copy(alpha = 0.1f),
@@ -226,7 +230,7 @@ fun PortfolioScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Total Invested",
+                                        text = "Investment cost",
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                         color = Color.White.copy(alpha = 0.72f)
                                     )

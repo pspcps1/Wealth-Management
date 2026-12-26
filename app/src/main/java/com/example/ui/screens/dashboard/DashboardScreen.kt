@@ -845,13 +845,13 @@ fun DashboardScreen(
 
                 item {
                     val summary = state.portfolioSummary
-                    if (summary != null && summary.totalInvested > 0) {
-                        com.example.ui.screens.home.Panel("Value against cost") {
-                            com.example.ui.screens.home.Metric("Recorded cost", CurrencyFormatter.formatInr(summary.totalInvested))
-                            com.example.ui.screens.home.Metric("Closing value", CurrencyFormatter.formatInr(summary.totalValue))
-                            val delta = summary.totalValue - summary.totalInvested
-                            com.example.ui.screens.home.Metric("Change since cost", CurrencyFormatter.formatInr(delta, true))
-                            com.example.ui.screens.home.Hint("Includes all assets in this filter. Cash and stored balances are excluded from investment rankings.")
+                    val returns = summary?.investmentReturn
+                    if (returns != null && returns.totalInvested > 0) {
+                        com.example.ui.screens.home.Panel("Investments against cost") {
+                            com.example.ui.screens.home.Metric("Investment cost", CurrencyFormatter.formatInr(returns.totalInvested))
+                            com.example.ui.screens.home.Metric("Investment value", CurrencyFormatter.formatInr(returns.currentValue))
+                            com.example.ui.screens.home.Metric("Unrealised gain or loss", CurrencyFormatter.formatInr(returns.totalGainLoss, true))
+                            com.example.ui.screens.home.Hint("Excludes cash, stored benefits, property and loans to others.")
                         }
                     }
                 }

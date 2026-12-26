@@ -37,7 +37,8 @@ import java.text.DateFormatSymbols
 fun ReportsScreen(
     onNavigateBack: () -> Unit,
     viewModel: ReportsViewModel = viewModel(),
-    profileName: String = "Household"
+    profileName: String = "Household",
+    onSelectMonth: (String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isPrivacyMasked by FinancialPrivacyManager.isPrivacyMasked.collectAsStateWithLifecycle()
@@ -268,7 +269,7 @@ fun ReportsScreen(
                                         label = "Active Period (To)",
                                         selectedId = uiState.periodBId,
                                         snapshots = uiState.snapshots,
-                                        onSelect = { viewModel.setPeriodB(it) },
+                                        onSelect = { viewModel.setPeriodB(it); onSelectMonth(it) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

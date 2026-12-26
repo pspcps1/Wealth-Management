@@ -42,6 +42,7 @@ internal fun VisualSummary(pack: ComprehensiveAnalyticsPack, masked: Boolean, op
     fun money(value: Double) = FinancialPrivacyManager.formatInr(value, masked)
     Panel("Investments · ${pack.activeSnapshotLabel}") {
         Text(money(performance.currentPortfolioValue), color = ocean, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        if (pack.carriedCount > 0) Hint("${pack.carriedCount} balances carried forward · confirm in Entry")
         if (!masked && charts.allocation.isNotEmpty()) AllocationRing(charts.allocation)
         Metric("Total assets", money(pack.netWorthReport.totalAssets))
         if (pack.netWorthReport.totalLiabilities > 0) {

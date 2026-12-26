@@ -493,7 +493,8 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
 
             composable(Screen.Expenses.route) {
                 ExpensesScreen(
-                    viewModel = expensesViewModel
+                    viewModel = expensesViewModel,
+                    onSelectMonth = { wealth.month.value = java.time.YearMonth.parse(it) }
                 )
             }
 
@@ -572,6 +573,7 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
             composable(Screen.Reports.route) {
                 ReportsScreen(
                     viewModel = reportsViewModel,
+                    onSelectMonth = { wealth.month.value = java.time.YearMonth.parse(it) },
                     profileName = person?.name ?: "Household",
                     onNavigateBack = {
                         if (!navController.popBackStack()) {
