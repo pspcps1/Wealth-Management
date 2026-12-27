@@ -77,7 +77,7 @@ object FireCalculator {
         var hit: Int? = if (isFireAchieved) 0 else null
         val annual = DoubleArray(16)
         for (n in 1..720) {
-            corpus = corpus * growth + installment(n) * step.pow((n - 1) / 12)
+            corpus += corpus.coerceAtLeast(0.0) * (growth - 1) + installment(n) * step.pow((n - 1) / 12)
             target *= inflation
             if (hit == null && target > 0 && corpus >= target) hit = n
             if (n % 12 == 0 && n <= 180) annual[n / 12] = corpus
@@ -86,7 +86,7 @@ object FireCalculator {
         val yearsToFire = (hit ?: 720) / 12.0
         val projectedFireYear = hit?.let { start.plusMonths(it.toLong()).year } ?: 0
         val projectedFireAge = settings.currentAge + yearsToFire
-        val monthlyPassiveIncomeNow = (currentNetWorth * swrFraction) / 12.0
+        val monthlyPassiveIncomeNow = (currentNetWorth.coerceAtLeast(0.0) * swrFraction) / 12.0
         val monthlyPassiveIncomeAtFire = settings.monthlyExpenses
         return FireForecastResult(
             settings = settings,

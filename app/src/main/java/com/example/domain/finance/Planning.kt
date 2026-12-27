@@ -31,7 +31,7 @@ data class Planning(
     val resolved = settings.copy(monthlyInvestment = if (scheduled) next else settings.monthlyInvestment,
         monthlyExpenses = expenses.takeIf { it > 0 } ?: settings.monthlyExpenses)
     // Cash, home equity and benefits are not assumed to earn the chosen investment rate.
-    val corpus = (value - liabilities).coerceAtLeast(0.0)
+    val corpus = value - liabilities
     fun fire(assumptions: FireSettings = resolved, extra: Double = 0.0) =
         FireCalculator.calculateForecast(assumptions, corpus, month) { n ->
             (if (scheduled) due(n) else assumptions.monthlyInvestment) + extra
@@ -81,5 +81,6 @@ fun planning(month: YearMonth, assets: List<AssetEntity>, categories: List<Categ
     val income = pay.values.sumOf { it.takeHome!! } + flows.filter {
         it.type == "OTHER" || (it.type == "SALARY" && it.ownerId !in pay)
     }.sumOf { it.amountDue(month.toString()) }
-    return Planning(month, buckets, income, spend, netWorth, liabilities, settings)
+    val budget = flows.filter { it.type in setOf("FIXED_EXPENSE", "RECURRING_EXPENSE") }.sumOf { it.amountDue(month.toString()) }
+    return Planning(month, buckets, income, maxOf(spend, budget), netWorth, liabilities, settings)
 }

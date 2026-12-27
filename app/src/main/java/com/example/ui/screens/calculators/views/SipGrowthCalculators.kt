@@ -161,8 +161,8 @@ fun TargetGoalSipCalculatorView(prefillData: CalculatorAutoPrefillData) {
 // -------------------------------------------------------------
 @Composable
 fun SipCalculatorView(prefillData: CalculatorAutoPrefillData) {
-    val defaultAmount = if (prefillData.monthlySipAmount > 0) prefillData.monthlySipAmount.toLong().toString() else "10000"
-    var monthlyAmountText by remember { mutableStateOf(defaultAmount) }
+    val defaultAmount = if (prefillData.monthlySipAmount > 0) prefillData.monthlySipAmount.toLong().toString() else ""
+    var monthlyAmountText by remember(defaultAmount) { mutableStateOf(defaultAmount) }
     var returnRateText by remember { mutableStateOf("12") }
     var yearsText by remember { mutableStateOf("10") }
 
@@ -235,7 +235,7 @@ fun SipCalculatorView(prefillData: CalculatorAutoPrefillData) {
 // -------------------------------------------------------------
 @Composable
 fun StepUpSipCalculatorView(prefillData: CalculatorAutoPrefillData) {
-    val defaultSip = if (prefillData.monthlySipAmount > 0) prefillData.monthlySipAmount.toLong().toString() else "10000"
+    val defaultSip = if (prefillData.monthlySipAmount > 0) prefillData.monthlySipAmount.toLong().toString() else ""
     var initialSipText by remember { mutableStateOf(defaultSip) }
     var annualStepUpPercentText by remember { mutableStateOf("10") }
     var returnRateText by remember { mutableStateOf("12") }

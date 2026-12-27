@@ -452,13 +452,13 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
 
         var addedCount = 0
         for (flow in recurringExpenses) {
-            if (existingTitles.add(flow.ownerId to flow.name.trim().lowercase())) {
+            if (flow.amountDue(snapshotId) > 0 && existingTitles.add(flow.ownerId to flow.name.trim().lowercase())) {
                 saveExpense(
                     ExpenseEntity(
                         ownerId = flow.ownerId,
                         snapshotId = snapshotId,
                         expenseCategoryId = flow.categoryId.ifEmpty { "utilities" },
-                        amount = flow.monthlyAmount,
+                        amount = flow.amountDue(snapshotId),
                         title = flow.name,
                         dateMillis = System.currentTimeMillis(),
                         notes = "Auto-added recurring fixed expense"

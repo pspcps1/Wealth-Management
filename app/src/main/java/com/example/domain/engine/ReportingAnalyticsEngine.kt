@@ -329,6 +329,7 @@ object ReportingAnalyticsEngine {
 
         return ComprehensiveAnalyticsPack(
             activeSnapshotLabel = activeLabel,
+            performanceByCategory = com.example.domain.finance.categoryPerformance(period, categories, assets, balances, receipts),
             plan = plan,
             hasOpeningBalance = hasOpening,
             carriedCount = currentValues.count { it.notes.startsWith("Auto-copied from ") },

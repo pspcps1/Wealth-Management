@@ -353,6 +353,8 @@ fun ReportsScreen(
                                 isPrivacyMasked = isPrivacyMasked,
                                 onSelectCategory = { viewModel.selectCategoryTab(it) }
                             )
+                            ReportCategoryTab.CATEGORIES -> CategoryDetails(pack.performanceByCategory)
+                            ReportCategoryTab.FORECAST -> pack.plan?.let { ProjectionPanel(it) }
                             ReportCategoryTab.WEALTH -> WealthReportSectionContent(
                                 pack = pack,
                                 isPrivacyMasked = isPrivacyMasked
