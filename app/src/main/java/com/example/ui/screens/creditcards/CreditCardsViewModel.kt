@@ -1,7 +1,7 @@
 package com.example.ui.screens.creditcards
 
 import android.app.Application
-import com.example.util.storePdf
+import com.example.util.storeDocument
 import com.example.data.local.AppDatabase
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -383,7 +383,7 @@ class CreditCardsViewModel @JvmOverloads constructor(application: Application, p
             cardRepository.saveStatement(stmt, updateCardInfo = true)
             sourcePdf?.let { uri ->
                 try {
-                    db.storePdf(getApplication(), uri, "Card/${stmt.cardId}/${stmt.statementDate}")
+                    db.storeDocument(getApplication(), uri, "Card/${stmt.cardId}/${stmt.statementDate}")
                 } catch (e: Exception) {
                     android.widget.Toast.makeText(getApplication(), "Statement saved without PDF", android.widget.Toast.LENGTH_LONG).show()
                 }

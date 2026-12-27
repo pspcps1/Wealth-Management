@@ -51,7 +51,7 @@ internal data class PortableLedger(
                     PortableLedger(all.getAllSnapshotsList(), all.getAllAssetsList(), dao.getAllCategoriesList(),
                         all.getAllAssetValuesList(), dao.tradeList(), all.getAllRecurringCashFlowsList(),
                         all.getAllPortfolioViewsList(), all.getAllExpensesList(), all.getAllExpenseCategoriesList(),
-                        all.getAllLoansList(), all.getAllInsurancePoliciesList(), all.getAllCreditCardsList(),
+                        all.getAllLoansList(), all.getAllInsurancePoliciesList(), all.getAllCreditCardsList().map { it.copy(savedPassword = "") },
                         all.getAllCreditCardStatementsList(), all.getAllCashbackRefundsList(),
                         dao.investors().first(), dao.receipts(), dao.slips().first(), dao.plans().first(),
                         dao.documents().first().flatMap { dao.document(it) },
@@ -130,7 +130,7 @@ internal data class PortableLedger(
     }
 }
 
-suspend fun AppDatabase.storePdf(context: Context, uri: android.net.Uri, key: String) = withContext(Dispatchers.IO) {
+suspend fun AppDatabase.storeDocument(context: Context, uri: android.net.Uri, key: String) = withContext(Dispatchers.IO) {
     val dao = portfolioDao()
     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
         PortfolioRepository(this@storePdf).transaction {

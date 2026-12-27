@@ -2,6 +2,9 @@ package com.example.ui.screens.portfolio
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.domain.finance.countsForReturns
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -734,6 +737,8 @@ fun PortfolioScreen(
     }
 
     // Asset Details View Modal (Holdings is View Mode)
+    var editing by remember(state.selectedSnapshotId) { mutableStateOf<AssetWithHolding?>(null) }
+    editing?.let { TradeEditor(viewModel, it, state.selectedSnapshotId) { editing = null } }
     if (selectedHoldingDetails != null) {
         val holding = selectedHoldingDetails!!
         val asset = holding.asset
@@ -778,9 +783,17 @@ fun PortfolioScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .verticalScroll(rememberScrollState()).padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (holding.category.countsForReturns()) {
+                        OutlinedButton({
+                            editing = holding
+                            selectedHoldingDetails = null
+                        }, enabled = !CurrencyFormatter.isMasked) { Text("Dated trades & XIRR") }
+                        if (holding.xirrSummary?.isValid == false)
+                            Text(holding.xirrSummary.message, style = MaterialTheme.typography.bodySmall)
+                    }
                     // Valuation & Invested Summary Card
                     Surface(
                         shape = RoundedCornerShape(12.dp),

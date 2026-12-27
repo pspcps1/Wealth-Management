@@ -209,6 +209,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    val documents = db.portfolioDao().documents()
+
+    fun exportDocument(key: String, target: android.net.Uri) {
+        viewModelScope.launch {
+            val message = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val parts = db.portfolioDao().document(key)
+                    require(parts.isNotEmpty())
+                    requireNotNull(getApplication<Application>().contentResolver.openOutputStream(target)).use { output ->
+                        parts.forEach { output.write(android.util.Base64.decode(it.content, android.util.Base64.NO_WRAP)) }
+                    }
+                }
+                "Document saved"
+            } catch (e: Exception) { "Unable to save document" }
+            _uiState.update { it.copy(operationSuccessMessage = message) }
+        }
+    }
+
     suspend fun getFullBackupJson(): String {
         val currentProfile = UserProfileRepository(getApplication()).userProfile.value
         val fireSettings = com.example.data.repository.FireSettingsRepository(getApplication()).fireSettings.value

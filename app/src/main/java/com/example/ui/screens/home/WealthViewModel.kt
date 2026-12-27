@@ -1,7 +1,7 @@
 package com.example.ui.screens.home
 
 import android.app.Application
-import com.example.util.storePdf
+import com.example.util.storeDocument
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
@@ -67,7 +67,7 @@ class WealthViewModel @JvmOverloads constructor(application: Application,
     fun save(slip: SalarySlip, uri: android.net.Uri? = null) = viewModelScope.launch {
         dao.saveSlip(slip)
         if (uri != null) try {
-            db.storePdf(getApplication(), uri, "Payslip/${slip.ownerId}/${slip.month}")
+            db.storeDocument(getApplication(), uri, "Payslip/${slip.ownerId}/${slip.month}")
         } catch (e: java.lang.Exception) {
             android.widget.Toast.makeText(getApplication(), "Figures saved. Could not attach PDF.", android.widget.Toast.LENGTH_LONG).show()
         }

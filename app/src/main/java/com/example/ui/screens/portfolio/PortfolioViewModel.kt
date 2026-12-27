@@ -1,6 +1,7 @@
 package com.example.ui.screens.portfolio
 
 import android.app.Application
+import com.example.util.storeDocument
 import com.example.domain.finance.countsForReturns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,8 @@ import com.example.data.local.entity.AssetMonthlyValueEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.MonthlySnapshotEntity
 import com.example.data.repository.PortfolioRepository
+import com.example.data.repository.recordTrades
+import com.example.data.local.entity.InvestmentTrade
 import com.example.data.repository.importStatement
 import com.example.data.repository.planStatement
 import com.example.data.local.entity.Investor
@@ -168,7 +171,7 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 returnPercentage = if (effectiveInvested > 0) ((curVal - effectiveInvested) / effectiveInvested) * 100.0 else null,
                 performance = performanceRow,
                 growthPercentage = performanceRow?.percent,
-                xirrSummary = xirrSummary
+                xirrSummary = xirrSummary.takeIf { cat.countsForReturns() }
             )
         }
 
@@ -204,6 +207,15 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 totalGainLoss = totalGainLoss,
                 totalReturnPercentage = totalReturnPct
             )
+        }
+    }
+
+    suspend fun trades(id: Long, month: String) =
+        db.portfolioDao().tradeList().filter { it.assetId == id && it.date.startsWith(month) }
+
+    fun record(row: AssetMonthlyValueEntity, trades: List<InvestmentTrade>, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            done(runCatching { PortfolioRepository(db, ownerId).recordTrades(row, trades) }.isSuccess)
         }
     }
 
@@ -298,6 +310,20 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
             val categories = repository.getAllCategoriesList()
             val snapshots = repository.getAllSnapshotsList()
             refreshHoldings(snapId, assets, categories, snapshots)
+        }
+    }
+
+    suspend fun attachStatement(uri: android.net.Uri, owner: String, month: String) {
+        val context = getApplication<Application>()
+        val extension = when (context.contentResolver.getType(uri)) {
+            "text/csv" -> "csv"
+            "text/tab-separated-values" -> "tsv"
+            else -> "xlsx"
+        }
+        try {
+            db.storeDocument(context, uri, "Statement/$owner/$month/${System.currentTimeMillis()}.$extension")
+        } catch (error: Exception) {
+            android.widget.Toast.makeText(context, "Could not retain the source document", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

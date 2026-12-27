@@ -288,7 +288,7 @@ class LedgerIntegrationTest {
             periodAId = snapshots.first().id, periodBId = month,
             comparison = null, dsrThresholdPercent = 40.0, targetRunwayMonths = 6.0, includeNearCashInRunway = true,
             includeDebtInRunwayBurn = true, customSelectedCategoryIds = emptySet(), customSelectedAssetIds = emptySet(),
-            receipts = db.portfolioDao().receipts()
+            receipts = db.portfolioDao().receipts(), trades = db.portfolioDao().tradeList()
         )
     }
 
@@ -307,9 +307,9 @@ class LedgerIntegrationTest {
         months.forEachIndexed { index, month ->
             val key = month.toString()
             val rows = values.filter { it.snapshotId == key }
-            assertEquals(17, rows.size)
+            assertEquals(22, rows.size)
             val expected = rows.sumOf { it.value }
-            val investments = rows.filter { it.assetId !in setOf(1L, 2L, 17L) }
+            val investments = rows.filter { it.assetId !in setOf(1L, 2L, 17L, 18L, 19L) }
             val cost = investments.sumOf { it.investedAmount }
             val value = investments.sumOf { it.value }
             val summary = repo.calculatePortfolioSummary(key, view, com.example.domain.model.TimeRangeOption.MOM)
@@ -326,23 +326,24 @@ class LedgerIntegrationTest {
             assertEquals(cost, performance.investedCapital, .001)
             assertEquals(cost, summary.investmentReturn.totalInvested, .001)
             assertEquals(value - cost, performance.unrealizedGain, .001)
-            assertEquals(35000.0, pack.cashFlowReport.actualInvestments, .001)
-            assertEquals(35000.0, summary.activeMonthlySips, .001)
+            assertEquals(41000.0, pack.cashFlowReport.actualInvestments, .001)
+            assertEquals(41000.0, summary.activeMonthlySips, .001)
             assertEquals(0, summary.carriedCount)
             assertEquals(0, pack.carriedCount)
-            val expectedNetInterest = if (index in setOf(1, 4, 7)) 2835.0 else 0.0
+            val expectedNetInterest = 720.0 + if (index in setOf(1, 4, 7)) 2835.0 else 0.0
             assertEquals(expectedNetInterest, review.net, .01)
             assertEquals(review.net, pack.cashFlowReport.scheduledInterest, .01)
             assertEquals(review.net, pack.cashFlowReport.grossReceipts - pack.cashFlowReport.withholding, .01)
             assertEquals(8, repo.getExpensesBySnapshotList(key).size)
             if (index > 0) {
-                assertEquals(35000.0, summary.growth.netCapitalInflows, .001)
-                assertEquals(expected - previous - 35000.0, summary.growth.organicDiff, .001)
+                val external = if (index == 5) 21000.0 else 41000.0
+                assertEquals(external, summary.growth.netCapitalInflows, .001)
+                assertEquals(expected - previous - external, summary.growth.organicDiff, .001)
                 assertEquals(summary.growth.organicDiff, pack.netWorthAttribution.marketMovementContribution, .001)
             }
             previous = expected
         }
-        assertEquals(4022800.0, previous, .001)
+        assertEquals(10524800.0, previous, .001)
         assertTrue(runCatching { DatabaseInitializer.seedSampleData(db, last) }.isFailure)
         assertEquals(values.size, repo.getAllAssetValuesList().size)
     }
