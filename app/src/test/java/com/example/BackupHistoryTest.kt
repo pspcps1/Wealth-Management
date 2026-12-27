@@ -1,6 +1,8 @@
 package com.example
 
+import android.content.ContentUris
 import android.content.Context
+import android.provider.MediaStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
@@ -12,7 +14,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.fakes.RoboCursor
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -55,6 +59,24 @@ class BackupHistoryTest {
         assertEquals(expected, backups.map { it.fileName })
         assertTrue(backups.zipWithNext().all { (a, b) -> a.timestamp >= b.timestamp })
         assertTrue(copied.exists())
+    }
+
+    @Test fun publicBackupsSortByMediaStoreTimeEvenWhenCopiedToCacheInReverseOrder() {
+        val resolver = shadowOf(context.contentResolver)
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val recent = "newer.json"
+        val old = "older.json"
+        resolver.setCursor(collection, RoboCursor().apply {
+            setColumnNames(listOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE))
+            setResults(arrayOf(arrayOf<Any>(1L, recent, 1700000000L, 2L), arrayOf<Any>(2L, old, 1600000000L, 2L)))
+        })
+        for (id in 1L..2L) {
+            resolver.registerInputStream(ContentUris.withAppendedId(collection, id), "{}".byteInputStream())
+        }
+        val listed = AutoBackupManager.getBackupFiles(context).filter { it.fileName in listOf(old, recent) }
+        assertEquals(listOf(recent, old), listed.map { it.fileName })
+        assertEquals(listOf(1700000000000L, 1600000000000L), listed.map { it.timestamp })
     }
 
     @Test fun successfulFullBackupRotatesEachMirrorButFailedExportKeepsHistory() = runBlocking {
