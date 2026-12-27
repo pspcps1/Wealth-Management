@@ -255,4 +255,31 @@ class HomeScreenTest {
             org.junit.Assert.assertEquals(12345.0, original.getValuesBySnapshotList(month).single().value, .01)
         }
     }
+
+    @Test fun projectionControlsRecalculateActualFundAndFutureSip() {
+        val bucket = InvestmentBucket("mutual_funds", "Fund", 100000.0, 80000.0, listOf(
+            RecurringCashFlowEntity(name = "Plan", startMonth = "2023-01", monthlyAmount = 1000.0)))
+        val plan = Planning(YearMonth.of(2025, 1), listOf(bucket, bucket.copy(id = "epf")), 65000.0,
+            25000.0, 200000.0, 0.0, com.example.domain.model.FireSettings())
+        FinancialPrivacyManager.setAmountsVisible(true)
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme {
+                Column(Modifier.fillMaxSize().background(Color(0xffF3F6F8)).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    com.example.ui.screens.reports.ProjectionPanel(plan, true)
+                }
+            }
+        }
+        ui.onAllNodesWithText("₹1,00,000").onFirst().assertExists()
+        ui.onNodeWithText("₹1,000").assertExists()
+        capture(view, "sample-sip")
+        ui.onNodeWithText("2Y").performClick()
+        ui.onAllNodes(hasSetTextAction())[1].performTextReplacement("0")
+        ui.onAllNodes(hasSetTextAction())[2].performTextReplacement("500")
+        ui.onNodeWithText("₹36,000").assertExists()
+        ui.onAllNodesWithText("₹1,36,000").onFirst().assertExists()
+        ui.onNodeWithText("10Y").performClick()
+        ui.onAllNodesWithText("₹2,80,000").onFirst().assertExists()
+    }
 }

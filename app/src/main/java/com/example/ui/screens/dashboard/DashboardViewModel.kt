@@ -74,6 +74,13 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
     private val _uiState = MutableStateFlow(DashboardUiState(isHousehold = scopeOwner == null))
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
+    private var loadingJob: kotlinx.coroutines.Job? = null
+    private val errors = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
+        _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+    }
+
+    private var refreshJob: kotlinx.coroutines.Job? = null
+
     init {
         loadInitialData()
         observeUserProfile()
@@ -159,11 +166,6 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
         viewModelScope.launch {
             profileRepository.removeProfileImage()
         }
-    }
-
-    private var loadingJob: kotlinx.coroutines.Job? = null
-    private val errors = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
-        _uiState.update { it.copy(isLoading = false, loadFailed = true) }
     }
 
     fun loadInitialData() {
@@ -488,7 +490,6 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
         }
     }
 
-    private var refreshJob: kotlinx.coroutines.Job? = null
 
     fun refreshDashboardCalculations() {
         refreshJob?.cancel()

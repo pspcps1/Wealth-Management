@@ -328,6 +328,10 @@ class LedgerIntegrationTest {
             assertEquals(value - cost, performance.unrealizedGain, .001)
             assertEquals(41000.0, pack.cashFlowReport.actualInvestments, .001)
             assertEquals(41000.0, summary.activeMonthlySips, .001)
+            assertEquals(165000.0,pack.plan!!.income,.001)
+            assertEquals(if (index == 7) 43500.0 else 41000.0,pack.plan!!.next,.001)
+            assertEquals(if (index == 5) 5000.0 else 0.0,performance.realizedGain,.001)
+            assertEquals(expected - 248000.0, pack.performanceByCategory.sumOf { it.value }, .01)
             assertEquals(0, summary.carriedCount)
             assertEquals(0, pack.carriedCount)
             val expectedNetInterest = 720.0 + if (index in setOf(1, 4, 7)) 2835.0 else 0.0
