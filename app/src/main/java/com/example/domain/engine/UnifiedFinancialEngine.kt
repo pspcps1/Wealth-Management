@@ -57,7 +57,7 @@ object UnifiedFinancialEngine {
         snapshotValuation: AssetMonthlyValueEntity?,
         asOfDateStr: String? = null
     ): MoneyLentAccountingBreakdown {
-        val principal = (snapshotValuation?.investedAmount?.takeIf { it > 0.0 }
+        val principal = (snapshotValuation?.investedAmount
             ?: asset.initialInvestedAmount).coerceAtLeast(0.0)
         val recordedInterestReceived = (snapshotValuation?.withdrawals ?: 0.0).coerceAtLeast(0.0)
 
@@ -127,10 +127,11 @@ object UnifiedFinancialEngine {
         var receivablesPrincipal = 0.0
         var excludedFutureInterest = 0.0
 
-        val activeAssets = assets.filter { it.status == "ACTIVE" }
-        for (asset in activeAssets) {
+        for (record in assets) {
+            val snapVal = valByAssetId[record.id] ?: continue
+            if (record.status != "ACTIVE" && snapVal.value == 0.0) continue
+            val asset = if (record.status == "ACTIVE") record else record.copy(status = "ACTIVE")
             val cat = catById[asset.categoryId]
-            val snapVal = valByAssetId[asset.id]
             val classification = if (cat != null) classifyCategory(cat) else AssetClassification.MARKET_INVESTMENT
 
             if (classification == AssetClassification.RECEIVABLE_PRINCIPAL || asset.categoryId == "money_lent") {
@@ -174,10 +175,11 @@ object UnifiedFinancialEngine {
         // Previous period Net Worth comparison
         var prevTotalAssets = 0.0
         if (previousValues.isNotEmpty()) {
-            for (asset in activeAssets) {
+            for (asset in assets) {
                 val prevSnap = prevByAssetId[asset.id] ?: continue
+                if (asset.status != "ACTIVE" && prevSnap.value == 0.0) continue
                 if (asset.categoryId == "money_lent") {
-                    prevTotalAssets += (prevSnap.investedAmount.takeIf { it > 0.0 } ?: asset.initialInvestedAmount)
+                    prevTotalAssets += prevSnap.investedAmount
                 } else {
                     prevTotalAssets += prevSnap.value.coerceAtLeast(0.0)
                 }
@@ -348,7 +350,8 @@ object UnifiedFinancialEngine {
         currentValues: List<AssetMonthlyValueEntity>,
         historicalPoints: List<HistoricalDataPoint>,
         portfolioXirrPercent: Double?,
-        inflationRatePercent: Double = 6.0
+        inflationRatePercent: Double = 6.0,
+        priorCosts: Map<Long, Double> = emptyMap()
     ): PortfolioPerformanceReport {
         val catById = categories.associateBy { it.id }
         val valByAssetId = currentValues.associateBy { it.assetId }
@@ -356,6 +359,7 @@ object UnifiedFinancialEngine {
         var investedCapital = 0.0
         var currentPortfolioValue = 0.0
         var realizedGain = 0.0
+        var realizedComplete = true
         val longTermByOwner = mutableMapOf<String, Double>()
         val asOf = currentValues.maxOfOrNull { it.snapshotId }?.let {
             runCatching { java.time.YearMonth.parse(it).atEndOfMonth() }.getOrNull()
@@ -376,16 +380,17 @@ object UnifiedFinancialEngine {
 
             val snap = valByAssetId[asset.id] ?: continue
             val curVal = snap.value.coerceAtLeast(0.0)
-            val costBasis = (if (snap.investedAmount > 0.0) snap.investedAmount else asset.initialInvestedAmount.takeIf { it > 0.0 } ?: curVal)
+            val costBasis = (if (snap.investedAmount > 0.0 || curVal == 0.0) snap.investedAmount else asset.initialInvestedAmount.takeIf { it > 0.0 } ?: curVal)
                 .coerceAtLeast(0.0)
 
             currentPortfolioValue += curVal
             investedCapital += costBasis
 
             if (snap.withdrawals > 0.0) {
-                // Estimate realized portion from redemptions when value > cost
-                val gainRatio = if (curVal > costBasis && curVal > 0.0) (curVal - costBasis) / curVal else 0.0
-                realizedGain += snap.withdrawals * gainRatio
+                val openingCost = priorCosts[asset.id]
+                val soldCost = (openingCost ?: 0.0) + snap.contributions - costBasis
+                if (openingCost != null && soldCost > 0.0) realizedGain += snap.withdrawals - soldCost
+                else realizedComplete = false
             }
 
             // A generic fund, overseas holding or missing purchase date does not establish 112A eligibility.
@@ -422,6 +427,7 @@ object UnifiedFinancialEngine {
             currentPortfolioValue = currentPortfolioValue,
             unrealizedGain = unrealizedGain,
             realizedGain = realizedGain,
+            realizedComplete = realizedComplete,
             xirrPercent = effectiveXirr,
             twrrPercent = twrr,
             realXirrPercent = realXirr,

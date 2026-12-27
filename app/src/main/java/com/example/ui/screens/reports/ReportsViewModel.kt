@@ -49,14 +49,15 @@ data class ReportsUiState(
     val analyticsPack: ComprehensiveAnalyticsPack? = null
 )
 
-class ReportsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class ReportsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db, scopeOwner)
     private val fireSettingsRepository = FireSettingsRepository(application)
-    private val loanRepository = LoanRepository.getInstance(application).forOwner(scopeOwner)
-    private val insuranceRepository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
-    private val cashbackRepository = CashbackRefundRepository.getInstance(application).forOwner(scopeOwner)
+    private val loanRepository = LoanRepository(db.loanDao(), scopeOwner)
+    private val insuranceRepository = InsuranceRepository(db.insuranceDao(), scopeOwner)
+    private val cashbackRepository = CashbackRefundRepository(db.cashbackRefundDao(), scopeOwner)
     private val rebalanceTargetsRepository = RebalanceTargetsRepository(application)
 
     private val _uiState = MutableStateFlow(
@@ -104,6 +105,8 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
             ) { mainPair, extraPair ->
                 Triple(mainPair.first, mainPair.second, extraPair)
             }.combine(db.portfolioDao().observeReceipts()) { data, _ -> data }
+                .combine(rebalanceTargetsRepository.targets) { data, _ -> data }
+                .combine(db.portfolioDao().trades()) { data, _ -> data }
                 .combine(db.portfolioDao().slips()) { data, _ -> data }.collect { (core, ledger, extras) ->
                 val snapshots = core.a
                 val views = core.b
@@ -146,6 +149,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                         categories = categories,
                         assets = assets,
                         selectedView = activeView,
+                        targetAllocations = rebalanceTargetsRepository.targets.value,
                         periodAId = pA,
                         periodBId = pB
                     )
@@ -213,7 +217,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
 
     fun setPeriodB(id: String) {
         _uiState.update { it.copy(periodBId = id) }
-        recomputeAnalyticsPack(force = true)
+        selectTimeGranularity(_uiState.value.timeGranularity)
     }
 
     fun selectPortfolioView(view: PortfolioViewEntity) {
@@ -310,7 +314,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                     snapshotId = pB,
                     range = ExpenseComparisonRange.ONE_MONTH
                 )
-                val totalMonthlyExpense = expenseBreakdowns.sumOf { it.totalAmount }
+                val totalMonthlyExpense = repository.getExpensesBySnapshotList(pB).sumOf { it.amount }
 
                 val cashbackForPeriod = allCashback.filter { item ->
                     val d = item.receivedDate?.ifBlank { item.expectedDate } ?: item.expectedDate
@@ -331,6 +335,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                 val valuesBySnap = allValues.groupBy { it.snapshotId }
 
                 val pack = ReportingAnalyticsEngine.buildComprehensivePack(
+                    trades = db.portfolioDao().tradeList(),
                     receipts = db.portfolioDao().receipts().filter { r -> allAssets.any { it.id == r.assetId } },
                     salarySlips = db.portfolioDao().slips().first().filter { scopeOwner == null || it.ownerId == scopeOwner },
                     snapshots = allSnapshots,

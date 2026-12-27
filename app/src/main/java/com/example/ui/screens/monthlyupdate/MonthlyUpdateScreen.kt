@@ -1496,7 +1496,7 @@ fun MonthlyUpdateScreen(
 
                     // Valuation & Invested Amount (Separate Full-Width Rows)
                     val selectedCategory = state.categories.firstOrNull { it.id == selectedCatId }
-                    val isBankOrCash = selectedCategory?.groupType == "CASH" || selectedCatId == "bank_balance" || selectedCatId == "cash"
+                    val isBankOrCash = selectedCategory?.groupType in setOf("CASH", "BENEFIT") || selectedCatId == "bank_balance" || selectedCatId == "cash"
 
                     if (isBankOrCash) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2107,7 +2107,7 @@ fun MonthlyUpdateScreen(
                                     val enteredValDbl = MathExpressionEvaluator.evaluate(initialAmount)
                                     val valDbl = enteredValDbl ?: enteredInvDbl
                                     val selectedCat = state.categories.firstOrNull { it.id == selectedCatId }
-                                    val isBankOrCash = selectedCat?.groupType == "CASH" || selectedCatId == "bank_balance" || selectedCatId == "cash"
+                                    val isBankOrCash = selectedCat?.groupType in setOf("CASH", "BENEFIT") || selectedCatId == "bank_balance" || selectedCatId == "cash"
                                     val investedDbl = if (isBankOrCash) (valDbl ?: 0.0) else (enteredInvDbl ?: valDbl ?: 0.0)
                                     val finalInvestDate = assetInvestmentDate.trim().ifEmpty { defaultStartDate }
                                     val rateDbl = if (isMoneyLentCat && !isWithInterest) 0.0 else (assetInterestRate.amount() ?: 0.0)

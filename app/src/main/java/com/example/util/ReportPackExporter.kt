@@ -53,6 +53,17 @@ object ReportPackExporter {
                 )
             }
 
+            pack.performanceByCategory.forEach { row ->
+                val category = row.name.replace('"', '’').replace(',', ' ')
+                sb.appendLine("Categories,$category,Cost and value,${row.cost},${row.value},${row.value - row.cost},Unrealised")
+                sb.appendLine("Categories,$category,Returns (%),${row.monthly ?: ""},${row.annual ?: ""},${row.gain ?: ""},1 month / 12 months / gain this month")
+            }
+            pack.plan?.let { plan ->
+                for (years in listOf(2, 5, 10)) {
+                    val end = plan.project(years, 8.0).last()
+                    sb.appendLine("Forecast,$years years,8% baseline,${plan.value},${end.value},${end.value - plan.value - end.deposits},New deposits ${end.deposits}")
+                }
+            }
             with(pack.cashFlowReport) {
                 sb.appendLine("3. Cash Flow,Net salary,Recorded,,${salaryRecorded ?: ""},,Payslips")
                 sb.appendLine("3. Cash Flow,Gross investment receipts,Recorded,,$grossReceipts,,$receiptCount receipts")

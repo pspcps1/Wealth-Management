@@ -274,4 +274,181 @@ class LedgerIntegrationTest {
         assertEquals("other", cards.allCards.first().single().ownerId)
         assertEquals("other", rewards.allItems.first().single().ownerId)
     }
+
+    private suspend fun report(month: String): com.example.domain.model.ComprehensiveAnalyticsPack {
+        val snapshots = repo.getAllSnapshotsList()
+        return com.example.domain.engine.ReportingAnalyticsEngine.buildComprehensivePack(
+            snapshots = snapshots, allValuesBySnapshot = repo.getAllAssetValuesList().groupBy { it.snapshotId },
+            categories = repo.getAllCategoriesList(), assets = repo.getAllAssetsList(),
+            recurringFlows = repo.getAllRecurringCashFlowsList(), loans = db.loanDao().getAllLoansList(),
+            creditCards = db.creditCardDao().getAllCardsList(), insurancePolicies = db.insuranceDao().getAllPoliciesList(),
+            expenseBreakdowns = emptyList(), totalMonthlyExpense = repo.getExpensesBySnapshotList(month).sumOf { it.amount },
+            monthCashbackEarned = 0.0, monthRefundsReceived = 0.0, fireSettings = com.example.domain.model.FireSettings(),
+            timeGranularity = com.example.domain.model.ReportTimeGranularity.MONTHLY,
+            periodAId = snapshots.first().id, periodBId = month,
+            comparison = null, dsrThresholdPercent = 40.0, targetRunwayMonths = 6.0, includeNearCashInRunway = true,
+            includeDebtInRunwayBurn = true, customSelectedCategoryIds = emptySet(), customSelectedAssetIds = emptySet(),
+            receipts = db.portfolioDao().receipts(), trades = db.portfolioDao().tradeList()
+        )
+    }
+
+    @Test fun eightSampleMonthsReconcileAcrossYearBoundary() = runBlocking {
+        val last = YearMonth.of(2027, 3)
+        DatabaseInitializer.seedSampleData(db, last)
+        val months = (7L downTo 0L).map { last.minusMonths(it) }
+        assertEquals(months.map { it.toString() }, repo.getAllSnapshotsList().map { it.id })
+        val view = repo.getAllPortfolioViewsList().single { it.id == "view_complete" }
+        val assets = repo.getAllAssetsList()
+        val values = repo.getAllAssetValuesList()
+        val ledger = com.example.domain.finance.ReviewLedger(assets, values, repo.getAllCategoriesList(),
+            db.portfolioDao().receipts())
+        val history = repo.getHistoricalPoints(view)
+        var previous = 0.0
+        months.forEachIndexed { index, month ->
+            val key = month.toString()
+            val rows = values.filter { it.snapshotId == key }
+            assertEquals(22, rows.size)
+            val expected = rows.sumOf { it.value }
+            val investments = rows.filter { it.assetId !in setOf(1L, 2L, 17L, 18L, 19L) }
+            val cost = investments.sumOf { it.investedAmount }
+            val value = investments.sumOf { it.value }
+            val summary = repo.calculatePortfolioSummary(key, view, com.example.domain.model.TimeRangeOption.MOM)
+            val pack = report(key)
+            val review = ledger.month(month)
+            val performance = pack.portfolioReport.performance
+            assertTrue(expected > 0)
+            assertEquals(expected, summary.totalValue, .001)
+            assertEquals(expected, history.single { it.snapshotId == key }.portfolioValue, .001)
+            assertEquals(expected, pack.netWorthReport.totalAssets, .001)
+            assertEquals(expected, review.assets, .001)
+            assertEquals(value, performance.currentPortfolioValue, .001)
+            assertEquals(value, summary.investmentReturn.currentValue, .001)
+            assertEquals(cost, performance.investedCapital, .001)
+            assertEquals(cost, summary.investmentReturn.totalInvested, .001)
+            assertEquals(value - cost, performance.unrealizedGain, .001)
+            assertEquals(41000.0, pack.cashFlowReport.actualInvestments, .001)
+            assertEquals(41000.0, summary.activeMonthlySips, .001)
+            assertEquals(165000.0,pack.plan!!.income,.001)
+            assertEquals(if (index == 7) 43500.0 else 41000.0,pack.plan!!.next,.001)
+            assertEquals(if (index == 5) 5000.0 else 0.0,performance.realizedGain,.001)
+            assertEquals(expected - 248000.0, pack.performanceByCategory.sumOf { it.value }, .01)
+            assertEquals(0, summary.carriedCount)
+            assertEquals(0, pack.carriedCount)
+            val expectedNetInterest = 720.0 + if (index in setOf(1, 4, 7)) 2835.0 else 0.0
+            assertEquals(expectedNetInterest, review.net, .01)
+            assertEquals(review.net, pack.cashFlowReport.scheduledInterest, .01)
+            assertEquals(review.net, pack.cashFlowReport.grossReceipts - pack.cashFlowReport.withholding, .01)
+            assertEquals(8, repo.getExpensesBySnapshotList(key).size)
+            if (index > 0) {
+                val external = if (index == 5) 21000.0 else 41000.0
+                assertEquals(external, summary.growth.netCapitalInflows, .001)
+                assertEquals(expected - previous - external, summary.growth.organicDiff, .001)
+                assertEquals(summary.growth.organicDiff, pack.netWorthAttribution.marketMovementContribution, .001)
+            }
+            previous = expected
+        }
+        assertEquals(10524800.0, previous, .001)
+        assertTrue(runCatching { DatabaseInitializer.seedSampleData(db, last) }.isFailure)
+        assertEquals(values.size, repo.getAllAssetValuesList().size)
+    }
+
+    @Test fun missingMonthUsesPriorBalanceButExplicitZeroNeverResurrectsIt() = runBlocking {
+        val view = PortfolioViewEntity("all", "All", true, "*")
+        val fund = repo.saveAsset(AssetEntity(name = "Fund", categoryId = "mutual_funds"))
+        val cash = repo.saveAsset(AssetEntity(name = "Cash", categoryId = "bank_balance"))
+        for (m in 1..4) repo.saveSnapshot(MonthlySnapshotEntity("2026-0$m", 2026, m))
+        repo.saveAssetValue(AssetMonthlyValueEntity(fund, "2026-01", 1000.0, 950.0, contributions = 200.0))
+        repo.saveAssetValue(AssetMonthlyValueEntity(cash, "2026-01", 600.0, 400.0))
+        repo.saveAssetValue(AssetMonthlyValueEntity(cash, "2026-03", 800.0, 400.0))
+        repo.saveAssetValue(AssetMonthlyValueEntity(fund, "2026-04", 0.0, 0.0))
+        val expected = listOf(1600.0, 1600.0, 1800.0, 800.0)
+        expected.forEachIndexed { index, total ->
+            val key = "2026-0${index + 1}"
+            val dashboard = repo.calculatePortfolioSummary(key, view, com.example.domain.model.TimeRangeOption.MOM)
+            val pack = report(key)
+            assertEquals(total, dashboard.totalValue, .01)
+            assertEquals(total, pack.netWorthReport.totalAssets, .01)
+            assertEquals(if (index == 3) 0.0 else 50.0, dashboard.investmentReturn.totalGainLoss, .01)
+            assertEquals(dashboard.carriedCount, pack.carriedCount)
+            if (index > 0) assertEquals(0.0, pack.cashFlowReport.actualInvestments, .01)
+        }
+        assertEquals(2, report("2026-02").carriedCount)
+        assertTrue(repo.getValuesBySnapshotList("2026-02").isEmpty())
+        assertEquals(4, repo.getAllAssetValuesList().size)
+    }
+
+    @Test fun archiveIncludesAllOwnersHistoryPhotosAndOriginalDocuments() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val user = UserProfileRepository(app)
+        val fire = FireSettingsRepository(app)
+        val dao = db.portfolioDao()
+        DatabaseInitializer.seedSampleData(db, YearMonth.of(2026,3))
+        val first = repo.getAllSnapshotsList().first()
+        repo.saveSnapshot(first.copy(isReviewed = false))
+        val photo = java.io.File.createTempFile("test-avatar", ".png", app.filesDir)
+        val bytes = android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBB4Z7kQAAAABJRU5ErkJggg==", 0)
+        photo.writeBytes(bytes)
+        val source = java.io.File.createTempFile("test-statement", ".pdf", app.filesDir)
+        source.writeBytes(ByteArray(240000) { (it % 251).toByte() })
+        val key = "Payslip/self/${first.id}"
+        db.storeDocument(app, android.net.Uri.fromFile(source), key)
+        val profile = UserProfile("Demo", profileImagePath = photo.absolutePath)
+        val settings = com.example.domain.model.FireSettings(inflationRate = 4.25)
+        val backup = CloudBackupManager.createFullBackupJson(PortfolioRepository(db, "parent"), profile, settings, app)
+        val values = repo.getAllAssetValuesList().toSet()
+        val trades = dao.tradeList()
+        val original = source.readBytes()
+        photo.delete()
+        source.delete()
+        val copy = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val target = PortfolioRepository(copy)
+            val result = CloudBackupManager.restoreFullBackupJson(target, backup, user, fire)
+            assertTrue(result.message, result.success)
+            assertEquals(3,copy.portfolioDao().investors().first().size)
+            assertEquals(values, target.getAllAssetValuesList().toSet())
+            assertEquals(8, target.getAllCreditCardStatementsList().size)
+            assertFalse(target.getAllSnapshotsList().first().isReviewed)
+            assertEquals(trades,copy.portfolioDao().tradeList())
+            assertEquals(8,copy.portfolioDao().slips().first().size)
+            assertEquals(settings,fire.fireSettings.value)
+            assertArrayEquals(bytes,java.io.File(user.userProfile.value.profileImagePath!!).readBytes())
+            val out = java.io.ByteArrayOutputStream()
+            copy.portfolioDao().document(key).forEach { out.write(android.util.Base64.decode(it.content,0)) }
+            assertArrayEquals(original,out.toByteArray())
+            target.saveAsset(AssetEntity(name="Keep",categoryId="epf"))
+            val broken = org.json.JSONObject(backup).put("sha256","invalid").toString()
+            assertFalse(CloudBackupManager.restoreFullBackupJson(target,broken,user,fire).success)
+            assertTrue(target.getAllAssetsList().any { it.name == "Keep" })
+        } finally {
+            copy.close()
+        }
+    }
+
+    @Test fun tradeEditsReconcileMonthlyEntriesWithoutRepeatingCapital() = runBlocking {
+        val id = repo.saveAsset(AssetEntity(name="Fund",categoryId="mutual_funds",investmentDate="2023-01-01"))
+        repo.saveSnapshot(MonthlySnapshotEntity("2024-01",2024,1))
+        val row = AssetMonthlyValueEntity(id,"2024-01",1300.0,1200.0,500.0)
+        repo.saveAssetValue(row)
+        val entries = listOf(InvestmentTrade(assetId=id,date="2024-01-14",amount=500.0),
+            InvestmentTrade(assetId=id,date="2024-01-21",amount=-300.0))
+        repeat(2) { repo.recordTrades(row,entries) }
+        val saved = repo.getValuesBySnapshotList("2024-01").single()
+        assertEquals(500.0,saved.contributions,.01)
+        assertEquals(300.0,saved.withdrawals,.01)
+        assertEquals(2,db.portfolioDao().tradeList().size)
+        assertTrue(runCatching { repo.recordTrades(row,listOf(entries.first().copy(date="2024-02-02"))) }.isFailure)
+        assertEquals(2,db.portfolioDao().tradeList().size)
+    }
+
+    @Test fun upgradeFromElevenKeepsPriorRecords() = runBlocking {
+        repo.saveAsset(AssetEntity(name="Existing", categoryId="epf"))
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("DROP TABLE investment_trades")
+        sqlite.execSQL("DROP TABLE documents")
+        AppDatabase.MIGRATION_11_12.migrate(sqlite)
+        assertEquals("Existing",repo.getAllAssetsList().single().name)
+        assertTrue(db.portfolioDao().tradeList().isEmpty())
+        assertTrue(db.portfolioDao().documents().first().isEmpty())
+    }
 }

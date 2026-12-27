@@ -1,6 +1,7 @@
 package com.example.ui.screens.insurance
 
 import android.app.Application
+import com.example.data.local.AppDatabase
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.InsuranceEntity
@@ -21,9 +22,11 @@ data class InsuranceUiState(
     val selectedPolicyForDetails: InsuranceEntity? = null
 )
 
-class InsuranceViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class InsuranceViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val repository = InsuranceRepository.getInstance(application).forOwner(scopeOwner)
+    private val repository = InsuranceRepository(db.insuranceDao(), scopeOwner)
 
     private val _uiState = MutableStateFlow(InsuranceUiState())
     val uiState: StateFlow<InsuranceUiState> = _uiState.asStateFlow()

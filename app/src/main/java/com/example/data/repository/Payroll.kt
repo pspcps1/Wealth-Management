@@ -73,5 +73,7 @@ internal suspend fun PortfolioRepository.postCredits(month: String, previousMont
         val asset = assets[flow.assetId] ?: continue
         val entry = payrollValue(flow, asset, month, current[asset.id], previous[asset.id]) ?: continue
         portfolioDao.insertAssetValue(entry)
+        if (asset.categoryId == "epf") portfolioDao.insertTrades(listOf(
+            InvestmentTrade(assetId = asset.id, date = "$month-01", amount = entry.contributions)))
     }
 }

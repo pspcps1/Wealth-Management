@@ -195,7 +195,13 @@ fun DashboardScreen(
             }
         }
     ) { paddingValues ->
-        if (state.isLoading) {
+        if (state.loadFailed) {
+            Column(Modifier.fillMaxSize().padding(paddingValues).padding(24.dp),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn’t load your portfolio. Check available device storage and try again.")
+                Button(onClick = viewModel::loadInitialData) { Text("Retry") }
+            }
+        } else if (state.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -457,7 +463,7 @@ fun DashboardScreen(
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "WEALTH" || selectedDashboardMode == "FIRE") {
                     item {
                         DashboardGoals(
-                            monthlyExpenses = state.expenseSummary?.threeMonthAvg ?: 0.0,
+                            monthlyExpenses = state.planning?.resolved?.monthlyExpenses ?: 0.0,
                             assets = state.assets,
                             categories = state.categories,
                             currentValues = state.currentValues,
@@ -845,13 +851,13 @@ fun DashboardScreen(
 
                 item {
                     val summary = state.portfolioSummary
-                    if (summary != null && summary.totalInvested > 0) {
-                        com.example.ui.screens.home.Panel("Value against cost") {
-                            com.example.ui.screens.home.Metric("Recorded cost", CurrencyFormatter.formatInr(summary.totalInvested))
-                            com.example.ui.screens.home.Metric("Closing value", CurrencyFormatter.formatInr(summary.totalValue))
-                            val delta = summary.totalValue - summary.totalInvested
-                            com.example.ui.screens.home.Metric("Change since cost", CurrencyFormatter.formatInr(delta, true))
-                            com.example.ui.screens.home.Hint("Includes all assets in this filter. Cash and stored balances are excluded from investment rankings.")
+                    val returns = summary?.investmentReturn
+                    if (returns != null && returns.totalInvested > 0) {
+                        com.example.ui.screens.home.Panel("Investments against cost") {
+                            com.example.ui.screens.home.Metric("Investment cost", CurrencyFormatter.formatInr(returns.totalInvested))
+                            com.example.ui.screens.home.Metric("Investment value", CurrencyFormatter.formatInr(returns.currentValue))
+                            com.example.ui.screens.home.Metric("Unrealised gain or loss", CurrencyFormatter.formatInr(returns.totalGainLoss, true))
+                            com.example.ui.screens.home.Hint("Excludes cash, stored benefits, property and loans to others.")
                         }
                     }
                 }
@@ -1157,7 +1163,8 @@ fun DashboardScreen(
                     val expTotal = expSummary?.totalExpense ?: 0.0
                     val expGrowth = expSummary?.growth
                     val recSummary = state.recurringSummary
-                    val totalInflow = recSummary.totalActiveInflows
+                    val totalInflow = (state.planning?.income ?: recSummary.totalActiveSalary) +
+                        state.monthReceipts.sumOf { it.gross - it.tds }
                     val netSavings = totalInflow - expTotal
                     val savingsRate = if (totalInflow > 0) ((netSavings / totalInflow) * 100.0).coerceIn(-100.0, 100.0) else null
 
@@ -1576,6 +1583,7 @@ fun DashboardScreen(
     if (showFireSettingsDialog) {
         EditFireSettingsDialog(
             currentSettings = state.fireSettings,
+            connected = state.planning,
             onDismiss = { showFireSettingsDialog = false },
             onSave = { updatedSettings ->
                 viewModel.updateFireSettings(updatedSettings)

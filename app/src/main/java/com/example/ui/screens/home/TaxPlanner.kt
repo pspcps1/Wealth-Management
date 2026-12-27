@@ -175,11 +175,13 @@ private fun SlipEditor(
     var busy by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<SlipDraft?>(null) }
     var setup by remember { mutableStateOf(false) }
+    var originalUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             busy = true
             try {
                 val result = withContext(Dispatchers.IO) { PaySlipReader.read(context, uri, password) }
+                originalUri = uri
                 draft = result
                 month = result.month.orEmpty()
                 gross = result.gross?.input().orEmpty()
@@ -204,7 +206,7 @@ private fun SlipEditor(
     }
     Sheet("Payslip · ${person.name}", close) {
         if (original == null) {
-            Hint("Select a text-based PDF. Only confirmed figures are saved on this device.")
+            Hint("Select a text-based PDF. Saving retains the original PDF and confirmed figures on this device and in full backups.")
             OutlinedTextField(password, { password = it }, label = { Text("PDF password if required") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
             Action(if (busy) "Reading…" else "Choose PDF", !busy) { pick.launch(arrayOf("application/pdf")) }
@@ -239,14 +241,14 @@ private fun SlipEditor(
                 professional.amount()?.takeIf { professional.isNotBlank() },
                 net.amount()?.takeIf { net.isNotBlank() }, meal.amount()?.takeIf { meal.isNotBlank() })
         fun save() {
-            vm.save(reviewedSlip())
+            vm.save(reviewedSlip(), originalUri)
             vm.month.value = month.period()!!
         }
         Action(if (existing) "Update payslip" else "Save payslip", valid) { save(); close() }
         if (original == null) {
             OutlinedButton({
                 val slip = reviewedSlip()
-                vm.save(slip)
+                vm.save(slip, originalUri)
                 draft = SlipDraft(month, pay, tax, epf, slip.takeHome, slip.meal)
                 setup = true
             }, Modifier.fillMaxWidth(), enabled = valid) { Text("Save & set up auto credits") }

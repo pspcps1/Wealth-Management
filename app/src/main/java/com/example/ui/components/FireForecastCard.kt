@@ -261,14 +261,14 @@ fun FireForecastCard(
                         maxLines = 1
                     )
                     Text(
-                        text = if (forecast.isFireAchieved) "Achieved! 🎉" else "${String.format("%.1f", forecast.yearsToFire)} Yrs",
+                        text = if (!forecast.reachable) "Beyond 60y" else if (forecast.isFireAchieved) "Achieved! 🎉" else "${String.format("%.1f", forecast.yearsToFire)} Yrs",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                         fontWeight = FontWeight.Bold,
                         color = HighDensityTextPrimary,
                         maxLines = 1
                     )
                     Text(
-                        text = if (forecast.isFireAchieved) "Now" else "Yr ${forecast.projectedFireYear}",
+                        text = if (!forecast.reachable) "Beyond 60y" else if (forecast.isFireAchieved) "Now" else "Yr ${forecast.projectedFireYear}",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = HighDensityTextSecondary,
                         maxLines = 1
@@ -288,7 +288,7 @@ fun FireForecastCard(
                         maxLines = 1
                     )
                     Text(
-                        text = "Age ${String.format("%.1f", forecast.projectedFireAge)}",
+                        text = if (!forecast.reachable) "—" else "Age ${String.format("%.1f", forecast.projectedFireAge)}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                         fontWeight = FontWeight.Bold,
                         color = HighDensityTextPrimary,

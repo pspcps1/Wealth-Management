@@ -37,7 +37,8 @@ import java.text.DateFormatSymbols
 fun ReportsScreen(
     onNavigateBack: () -> Unit,
     viewModel: ReportsViewModel = viewModel(),
-    profileName: String = "Household"
+    profileName: String = "Household",
+    onSelectMonth: (String) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isPrivacyMasked by FinancialPrivacyManager.isPrivacyMasked.collectAsStateWithLifecycle()
@@ -268,7 +269,7 @@ fun ReportsScreen(
                                         label = "Active Period (To)",
                                         selectedId = uiState.periodBId,
                                         snapshots = uiState.snapshots,
-                                        onSelect = { viewModel.setPeriodB(it) },
+                                        onSelect = { viewModel.setPeriodB(it); onSelectMonth(it) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -352,6 +353,8 @@ fun ReportsScreen(
                                 isPrivacyMasked = isPrivacyMasked,
                                 onSelectCategory = { viewModel.selectCategoryTab(it) }
                             )
+                            ReportCategoryTab.CATEGORIES -> CategoryDetails(pack.performanceByCategory)
+                            ReportCategoryTab.FORECAST -> pack.plan?.let { ProjectionPanel(it) }
                             ReportCategoryTab.WEALTH -> WealthReportSectionContent(
                                 pack = pack,
                                 isPrivacyMasked = isPrivacyMasked
@@ -383,10 +386,10 @@ fun ReportsScreen(
                                 onToggleDebtBurn = { viewModel.toggleDebtInRunwayBurn(it) },
                                 isPrivacyMasked = isPrivacyMasked
                             )
-                            ReportCategoryTab.GOALS_FIRE -> GoalsFireReportSectionContent(
-                                pack = pack,
-                                isPrivacyMasked = isPrivacyMasked
-                            )
+                            ReportCategoryTab.GOALS_FIRE -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                pack.plan?.let { FireScenario(it) }
+                                GoalsFireReportSectionContent(pack = pack, isPrivacyMasked = isPrivacyMasked)
+                            }
                             ReportCategoryTab.PROTECTION -> ProtectionReportSectionContent(
                                 pack = pack,
                                 isPrivacyMasked = isPrivacyMasked

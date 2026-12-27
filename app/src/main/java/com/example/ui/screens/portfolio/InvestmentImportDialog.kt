@@ -48,7 +48,9 @@ fun InvestmentImportDialog(
     var busy by remember { mutableStateOf(false) }
     var count by remember { mutableIntStateOf(10) }
 
-    fun read(parse: () -> ParsedInvestmentStatement) {
+    var document by remember { mutableStateOf<android.net.Uri?>(null) }
+    fun read(source: android.net.Uri? = null, parse: () -> ParsedInvestmentStatement) {
+        document = source
         busy = true
         error = null
         scope.launch {
@@ -63,7 +65,7 @@ fun InvestmentImportDialog(
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) read {
+        if (uri != null) read(uri) {
             requireNotNull(context.contentResolver.openInputStream(uri)).use {
                 InvestmentStatementParser.parseStream(context, it, requestedType = type)
             }
@@ -127,6 +129,7 @@ fun InvestmentImportDialog(
                         try {
                             val result = viewModel.importInvestmentStatement(parsed, month.trim(), owner, update)
                             success = result.message
+                            document?.let { viewModel.attachStatement(it, owner, result.snapshotId) }
                             onApplied(owner, result.snapshotId)
                         } catch (e: Exception) { error = e.message ?: "Import failed. Check the statement." }
                         finally { busy = false }

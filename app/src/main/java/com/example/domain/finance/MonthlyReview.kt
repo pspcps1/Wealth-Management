@@ -42,7 +42,7 @@ class ReviewLedger(
     receipts: List<IncomeReceipt>
 ) {
     private val history = values.groupBy { it.assetId }.mapValues { (_, rows) -> rows.sortedBy { it.snapshotId } }
-    private val groups = categories.associate { it.id to it.groupType }
+    private val groups = categories.associateBy { it.id }
     private val ids = assets.map { it.id }.toSet()
     val credits = receipts.filter { it.assetId in ids }
 
@@ -57,12 +57,12 @@ class ReviewLedger(
             val previous = records.lastOrNull { it.snapshotId == period.minusMonths(1).toString() }
             val payouts = byAsset[asset.id].orEmpty()
             val flow = value.capital(previous, payouts.sumOf { it.principal })
-            val cash = groups[asset.categoryId] in setOf("CASH", "BENEFIT") || asset.categoryId == "money_lent"
+            val cash = groups[asset.categoryId]?.countsForReturns() == false || asset.categoryId == "money_lent"
             val carried = value.snapshotId != key || value.notes.startsWith("Auto-copied from ")
             val stale = carried ||
                 previous?.notes?.startsWith("Auto-copied from ") == true
             val closing = if (asset.categoryId == "money_lent") value.investedAmount else value.value
-            Performance(asset, closing, previous?.value, flow, payouts.sumOf { it.gross }, value.investedAmount, stale, cash, carried)
+            Performance(asset, closing, previous?.value, flow, payouts.sumOf { it.gross }, value.costFor(asset), stale, cash, carried)
         }
         return MonthlyReview(period, rows, received)
     }

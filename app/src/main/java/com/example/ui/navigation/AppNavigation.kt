@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.example.ui.screens.settings.DemoLedger
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.screens.home.*
@@ -37,6 +39,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.screens.categories.CategoriesScreen
 import com.example.ui.screens.categories.CategoriesViewModel
 import com.example.ui.screens.calculators.CalculatorsScreen
+import com.example.ui.screens.calculators.prefill
 import com.example.ui.screens.dashboard.DashboardScreen
 import com.example.ui.screens.dashboard.DashboardViewModel
 import com.example.ui.screens.expenses.ExpensesScreen
@@ -77,6 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed class Screen(val route: String, val title: String, val selectedIcon: ImageVector, val unselectedIcon: ImageVector) {
+    object Tax : Screen("tax", "Tax Planner", Icons.Filled.Calculate, Icons.Outlined.Calculate)
     object Review : Screen("review", "Review", Icons.Filled.Insights, Icons.Outlined.Insights)
     object Dashboard : Screen("dashboard", "Dashboard", Icons.Filled.Dashboard, Icons.Outlined.Dashboard)
     object Portfolio : Screen("portfolio", "Holdings", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet)
@@ -103,6 +107,7 @@ val primaryBottomNavScreens = listOf(
     Screen.MonthlyUpdate,
     Screen.Expenses,
     Screen.Reports,
+    Screen.Tax,
     Screen.CreditCards,
     Screen.CashbackRefund,
     Screen.MoneyLent,
@@ -130,32 +135,72 @@ fun MainAppContainer() {
         return
     }
 
+    // Open and migrate Room before constructing screen view models and observers.
+    var attempt by remember { mutableStateOf(0) }
+    var ready by remember(attempt) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(attempt) {
+        ready = try {
+            withContext(Dispatchers.IO) {
+                PortfolioRepository(AppDatabase.getInstance(context)).ensureDefaults()
+            }
+            true
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) { false }
+    }
+    if (ready != true) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (ready == false) {
+                Text("Couldn’t open your saved portfolio. Check device storage and try again.")
+                TextButton({ attempt++ }) { Text("Retry") }
+            } else {
+                androidx.compose.material3.CircularProgressIndicator()
+                Text("Loading your portfolio…", Modifier.padding(top = 16.dp))
+            }
+        }
+        return
+    }
+
+    val settings: SettingsViewModel = viewModel()
+    val demo by settings.demo.collectAsStateWithLifecycle()
+    val screenOwner = demo ?: checkNotNull(LocalViewModelStoreOwner.current)
+    key(demo != null) {
+        CompositionLocalProvider(LocalViewModelStoreOwner provides screenOwner) {
+            PortfolioNavigation(settings, demo)
+        }
+    }
+}
+
+@Composable
+private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: DemoLedger?) {
+    val context = LocalContext.current
+    val db = demo?.db ?: AppDatabase.getInstance(context)
+    val application = context.applicationContext as android.app.Application
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
-    val wealth: WealthViewModel = viewModel()
+    val wealth: WealthViewModel = viewModel { WealthViewModel(application, db) }
     val owner by wealth.owner.collectAsStateWithLifecycle()
     val month by wealth.month.collectAsStateWithLifecycle()
     val family by wealth.family.collectAsStateWithLifecycle()
     val person = family.people.find { it.id == owner }
-    val application = context.applicationContext as android.app.Application
     var profilePicker by remember { mutableStateOf(false) }
     if (profilePicker) Profiles(family.people, owner, wealth) { profilePicker = false }
 
     // Capture the owner for every write, including work that finishes after a switch.
-    val dashboardViewModel: DashboardViewModel = viewModel(key = "Dashboard:$owner") { DashboardViewModel(application, owner) }
-    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel(key = "MonthlyUpdate:$owner") { MonthlyUpdateViewModel(application, owner) }
-    val portfolioViewModel: PortfolioViewModel = viewModel(key = "Portfolio:$owner") { PortfolioViewModel(application, owner) }
-    val expensesViewModel: ExpensesViewModel = viewModel(key = "Expenses:$owner") { ExpensesViewModel(application, owner) }
-    val reportsViewModel: ReportsViewModel = viewModel(key = "Reports:$owner") { ReportsViewModel(application, owner) }
-    val categoriesViewModel: CategoriesViewModel = viewModel()
-    val settingsViewModel: SettingsViewModel = viewModel()
-    val recurringViewModel: RecurringCashFlowViewModel = viewModel(key = "RecurringCashFlow:$owner") { RecurringCashFlowViewModel(application, owner) }
-    val loansViewModel: LoansViewModel = viewModel(key = "Loans:$owner") { LoansViewModel(application, owner) }
-    val insuranceViewModel: InsuranceViewModel = viewModel(key = "Insurance:$owner") { InsuranceViewModel(application, owner) }
-    val creditCardsViewModel: CreditCardsViewModel = viewModel(key = "CreditCards:$owner") { CreditCardsViewModel(application, owner) }
-    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel(key = "CashbackRefund:$owner") { CashbackRefundViewModel(application, owner) }
+    val dashboardViewModel: DashboardViewModel = viewModel(key = "Dashboard:$owner") { DashboardViewModel(application, owner, db) }
+    val monthlyUpdateViewModel: MonthlyUpdateViewModel = viewModel(key = "MonthlyUpdate:$owner") { MonthlyUpdateViewModel(application, owner, db) }
+    val portfolioViewModel: PortfolioViewModel = viewModel(key = "Portfolio:$owner") { PortfolioViewModel(application, owner, db) }
+    val expensesViewModel: ExpensesViewModel = viewModel(key = "Expenses:$owner") { ExpensesViewModel(application, owner, db) }
+    val reportsViewModel: ReportsViewModel = viewModel(key = "Reports:$owner") { ReportsViewModel(application, owner, db) }
+    val categoriesViewModel: CategoriesViewModel = viewModel { CategoriesViewModel(application, db) }
+    val recurringViewModel: RecurringCashFlowViewModel = viewModel(key = "RecurringCashFlow:$owner") { RecurringCashFlowViewModel(application, owner, db) }
+    val loansViewModel: LoansViewModel = viewModel(key = "Loans:$owner") { LoansViewModel(application, owner, db) }
+    val insuranceViewModel: InsuranceViewModel = viewModel(key = "Insurance:$owner") { InsuranceViewModel(application, owner, db) }
+    val creditCardsViewModel: CreditCardsViewModel = viewModel(key = "CreditCards:$owner") { CreditCardsViewModel(application, owner, db) }
+    val cashbackRefundViewModel: CashbackRefundViewModel = viewModel(key = "CashbackRefund:$owner") { CashbackRefundViewModel(application, owner, db) }
     val coroutineScope = rememberCoroutineScope()
 
     // Daily Auto-Backup: Prompt user on first run & trigger background daily backup
@@ -166,11 +211,10 @@ fun MainAppContainer() {
         )
     }
 
-    LaunchedEffect(isUnlocked) {
-        if (isUnlocked && AutoBackupManager.isAutoBackupEnabled(context)) {
+    LaunchedEffect(demo) {
+        if (demo == null && AutoBackupManager.isAutoBackupEnabled(context)) {
             withContext(Dispatchers.IO) {
                 try {
-                    val db = AppDatabase.getInstance(context)
                     AutoBackupManager.checkAndPerformDailyBackup(
                         context = context.applicationContext,
                         repository = PortfolioRepository(db),
@@ -182,7 +226,7 @@ fun MainAppContainer() {
         }
     }
 
-    if (showAutoBackupPrompt && currentRoute == Screen.Settings.route) {
+    if (demo == null && showAutoBackupPrompt && currentRoute == Screen.Settings.route) {
         AutoBackupPermissionPromptDialog(
             onDismiss = { showAutoBackupPrompt = false },
             onEnabled = {
@@ -190,7 +234,6 @@ fun MainAppContainer() {
                 settingsViewModel.setDailyAutoBackupEnabled(true)
                 coroutineScope.launch {
                     try {
-                        val db = AppDatabase.getInstance(context)
                         val result = withContext(Dispatchers.IO) {
                             AutoBackupManager.checkAndPerformDailyBackup(
                                 context = context.applicationContext,
@@ -224,9 +267,10 @@ fun MainAppContainer() {
     }
     LaunchedEffect(currentRoute, month, owner) {
         when (currentRoute) {
-            Screen.RecurringFlows.route -> recurringViewModel.loadData()
+            Screen.RecurringFlows.route -> recurringViewModel.loadData(month.toString())
+            Screen.MonthlyUpdate.route -> monthlyUpdateViewModel.selectSnapshot(month.toString())
             Screen.Expenses.route -> expensesViewModel.selectSnapshot(month.toString())
-            Screen.Dashboard.route -> dashboardViewModel.selectSnapshot(month.toString())
+            Screen.Dashboard.route, Screen.Calculators.route -> dashboardViewModel.selectSnapshot(month.toString())
             Screen.Reports.route -> reportsViewModel.setPeriodB(month.toString())
         }
     }
@@ -258,7 +302,16 @@ fun MainAppContainer() {
     Scaffold(
         contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
         topBar = {
-            if ((isMainTab && currentRoute != Screen.Review.route) || currentRoute == Screen.RecurringFlows.route) {
+            if (demo != null) {
+                Row(Modifier.fillMaxWidth().background(Color(0xFFFFF2CB)).statusBarsPadding().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Demo · ${person?.name ?: "Household"}", Modifier.weight(1f).clickable { profilePicker = true }
+                        .padding(vertical = 12.dp), color = Color(0xFF624000), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = settingsViewModel::exitDemo, modifier = Modifier.testTag("exit_demo")) {
+                        Text("Exit demo")
+                    }
+                }
+            } else if ((isMainTab && currentRoute != Screen.Review.route) || currentRoute == Screen.RecurringFlows.route) {
                 Surface(color = Color(0xFFE9F6F2)) {
                     Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 44.dp)
                         .clickable { profilePicker = true }.testTag("switch_profile")
@@ -308,6 +361,8 @@ fun MainAppContainer() {
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
+                                        if (screen == Screen.Tax) wealth.reviewTab.value = 3
+                                        if (screen == Screen.Review) wealth.reviewTab.value = 0
                                         if (currentRoute != screen.route) {
                                             navController.navigate(screen.route) {
                                                 popUpTo(navController.graph.findStartDestination().id) {
@@ -369,6 +424,12 @@ fun MainAppContainer() {
                 .fillMaxSize()
                 .padding(innerPadding).consumeWindowInsets(innerPadding)
         ) {
+            composable(Screen.Tax.route) {
+                WealthHome(wealth, portfolioViewModel,
+                    entry = { navController.navigate(Screen.MonthlyUpdate.route) },
+                    reports = { navController.navigate(Screen.Reports.route) },
+                    detailed = { navController.popBackStack(Screen.Dashboard.route, false) })
+            }
             composable(Screen.Review.route) {
                 WealthHome(wealth, portfolioViewModel,
                     entry = { navController.navigate(Screen.MonthlyUpdate.route) },
@@ -471,12 +532,21 @@ fun MainAppContainer() {
 
             composable(Screen.Expenses.route) {
                 ExpensesScreen(
-                    viewModel = expensesViewModel
+                    viewModel = expensesViewModel,
+                    onSelectMonth = { wealth.month.value = java.time.YearMonth.parse(it) }
                 )
             }
 
             composable(Screen.More.route) {
-                MoreScreen(
+                if (demo != null) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Sample portfolio", style = MaterialTheme.typography.titleLarge)
+                        Text("Exit the demo to access personal settings and backups.")
+                        TextButton({ navController.navigate(Screen.RecurringFlows.route) }) { Text("SIPs & recurring") }
+                        TextButton({ navController.navigate(Screen.Categories.route) }) { Text("Categories") }
+                        TextButton({ navController.navigate(Screen.Calculators.route) }) { Text("Calculators") }
+                    }
+                } else MoreScreen(
                     settingsViewModel = settingsViewModel,
                     portfolioViewModel = portfolioViewModel,
                     onNavigateToCalculators = { navController.navigate(Screen.Calculators.route) },
@@ -492,7 +562,11 @@ fun MainAppContainer() {
             }
 
             composable(Screen.Calculators.route) {
-                CalculatorsScreen(
+                val data by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+                val prefill = data.prefill()
+                if (data.loadFailed) TextButton(onClick = dashboardViewModel::loadInitialData) { Text("Retry loading portfolio") }
+                else if (prefill == null || prefill.plan?.month != month) androidx.compose.material3.LinearProgressIndicator()
+                else CalculatorsScreen(prefillData = prefill,
                     onNavigateBack = {
                         if (!navController.popBackStack()) {
                             navController.navigate(Screen.More.route)
@@ -542,6 +616,7 @@ fun MainAppContainer() {
             composable(Screen.Reports.route) {
                 ReportsScreen(
                     viewModel = reportsViewModel,
+                    onSelectMonth = { wealth.month.value = java.time.YearMonth.parse(it) },
                     profileName = person?.name ?: "Household",
                     onNavigateBack = {
                         if (!navController.popBackStack()) {

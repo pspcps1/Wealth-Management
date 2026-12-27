@@ -34,11 +34,11 @@ import com.example.ui.theme.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculatorsScreen(
-    viewModel: CalculatorsViewModel = viewModel(),
+    prefillData: CalculatorAutoPrefillData,
     onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val prefillData by viewModel.prefillState.collectAsStateWithLifecycle()
+
     var selectedCategory by remember { mutableStateOf(CalculatorCategory.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var activeCalculator by remember { mutableStateOf<CalculatorType?>(null) }
@@ -506,7 +506,7 @@ private fun CalculatorDetailBottomSheet(
             when (calculator) {
                 // SIP & Growth
                 CalculatorType.TARGET_SIP -> TargetGoalSipCalculatorView(prefillData)
-                CalculatorType.SIP -> SipCalculatorView(prefillData)
+                CalculatorType.SIP -> LinkedCalculator(prefillData, true)
                 CalculatorType.STEP_UP_SIP -> StepUpSipCalculatorView(prefillData)
                 CalculatorType.LUMPSUM -> LumpsumCalculatorView(prefillData)
                 CalculatorType.MF_RETURNS -> MfReturnsCalculatorView(prefillData)
@@ -516,7 +516,7 @@ private fun CalculatorDetailBottomSheet(
                 CalculatorType.ROI -> RoiCalculatorView(prefillData)
 
                 // Retirement & FIRE
-                CalculatorType.FIRE -> FireCalculatorView(prefillData)
+                CalculatorType.FIRE -> LinkedCalculator(prefillData, false)
                 CalculatorType.RETIREMENT -> RetirementPlannerCalculatorView(prefillData)
                 CalculatorType.SWP -> SwpCalculatorView(prefillData)
                 CalculatorType.NPS -> NpsCalculatorView(prefillData)
@@ -553,4 +553,21 @@ private fun CalculatorDetailBottomSheet(
             }
         }
     }
+}
+
+@Composable
+private fun LinkedCalculator(data: CalculatorAutoPrefillData, sip: Boolean) {
+    var linked by remember { mutableStateOf(true) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(linked, { linked = true }, label = { Text(if (sip) "Portfolio + SIP" else "My FIRE plan") })
+        FilterChip(!linked, { linked = false }, label = { Text(if (sip) "SIP only" else "Target age") })
+    }
+    if (linked && data.plan != null) {
+        LazyColumn {
+            item {
+                if (sip) com.example.ui.screens.reports.ProjectionPanel(data.plan, true)
+                else com.example.ui.screens.reports.FireScenario(data.plan)
+            }
+        }
+    } else if (sip) SipCalculatorView(data) else FireCalculatorView(data)
 }

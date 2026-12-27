@@ -24,26 +24,30 @@ data class RecurringUiState(
     val selectedFilterType: String? = null // null for All
 )
 
-class RecurringCashFlowViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class RecurringCashFlowViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db, scopeOwner)
 
     private val _uiState = MutableStateFlow(RecurringUiState())
     val uiState: StateFlow<RecurringUiState> = _uiState.asStateFlow()
 
+    private var selectedMonth = java.time.YearMonth.now().toString()
+
     init {
         loadData()
     }
 
-    fun loadData() {
+    fun loadData(month: String = selectedMonth) {
+        selectedMonth = month
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repository.ensureDefaults()
             val categories = repository.getAllCategoriesList()
             val assets = repository.getAllAssetsList()
             val flows = repository.getAllRecurringCashFlowsList()
-            val summary = repository.calculateRecurringSummary()
+            val summary = repository.calculateRecurringSummary(month)
 
             _uiState.update {
                 it.copy(

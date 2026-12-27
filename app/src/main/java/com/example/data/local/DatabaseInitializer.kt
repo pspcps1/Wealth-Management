@@ -1,6 +1,13 @@
 package com.example.data.local
 
+import androidx.room.withTransaction
 import com.example.data.local.entity.*
+import com.example.domain.finance.IncomeSchedule
+import com.example.domain.finance.amountDue
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 object DatabaseInitializer {
 
@@ -292,17 +299,14 @@ object DatabaseInitializer {
         ensureDefaultCategoriesExist(db)
     }
 
-    suspend fun seedSampleData(db: AppDatabase) {
-        // Clear first to prevent duplicate entries
-        db.portfolioDao().clearAllAssetMonthlyValues()
-        db.portfolioDao().clearAllSnapshots()
-        db.portfolioDao().clearReceipts()
-        db.portfolioDao().clearAllAssets()
-        db.expenseDao().clearAllExpenses()
-        db.portfolioDao().clearAllRecurringCashFlows()
-
+    // Demo data belongs to a fresh, temporary database. Never replace a user's ledger.
+    internal suspend fun seedSampleData(db: AppDatabase, through: YearMonth = YearMonth.now()) = db.withTransaction {
+        check(db.portfolioDao().getAllAssetsList().isEmpty() && db.portfolioDao().getAllSnapshotsList().isEmpty())
         ensureDefaultCategoriesExist(db)
-        
+        val months = (7L downTo 0L).map { through.minusMonths(it) }
+        val shift = YearMonth.of(2026, 9).until(through, ChronoUnit.MONTHS)
+        fun shifted(date: String) = if (date.isBlank()) date else LocalDate.parse(date).plusMonths(shift).toString()
+
         // Create sample assets with initial invested amounts
         val assets = listOf(
             AssetEntity(id = 1, categoryId = "bank_balance", name = "HDFC Salary Account", notes = "Primary account", initialInvestedAmount = 140000.0, investmentDate = "2024-01-01"),
@@ -322,28 +326,57 @@ object DatabaseInitializer {
             AssetEntity(id = 15, categoryId = "nps", name = "NPS Tier-1 (Active Choice 75% Equity)", notes = "Tier 1 PRAN", initialInvestedAmount = 200000.0, investmentDate = "2023-05-15"),
             AssetEntity(id = 16, categoryId = "child_plan", name = "Sukanya / Child Education Fund", notes = "Long term compound", initialInvestedAmount = 145000.0, investmentDate = "2023-08-10"),
             AssetEntity(id = 17, categoryId = "meal_card", name = "Pluxee / Sodexo Meal Card", notes = "Monthly corporate credit", initialInvestedAmount = 18000.0, investmentDate = "2024-01-01")
+        ).map { asset ->
+            val owner = when (asset.id) {
+                4L, 8L, 16L -> "partner"
+                5L, 13L -> "parent"
+                else -> "self"
+            }
+            val dated = asset.copy(investmentDate = shifted(asset.investmentDate), ownerId = owner,
+                notes = if (asset.id == 16L) "[GOAL:CHILD_EDU] Education fund" else asset.notes)
+            if (asset.categoryId == "bonds") dated.copy(interestRate = 7.2, payoutFrequency = "QUARTERLY",
+                firstCouponDate = months[1].atDay(5).toString(), tdsPercent = 10.0) else dated
+        } + listOf(
+            AssetEntity(18, "real_estate", "Family home", "[GOAL:HOME]", initialInvestedAmount = 5500000.0,
+                investmentDate = through.minusYears(6).atDay(1).toString()),
+            AssetEntity(19, "money_lent", "Education advance", initialInvestedAmount = 30000.0,
+                investmentDate = through.minusMonths(9).atDay(1).toString()),
+            AssetEntity(20, "ppf", "Public provident fund", ownerId = "partner", initialInvestedAmount = 100000.0,
+                investmentDate = through.minusYears(3).atDay(1).toString()),
+            AssetEntity(21, "recurring_deposits", "Bank RD", ownerId = "parent", initialInvestedAmount = 50000.0,
+                investmentDate = through.minusYears(1).atDay(1).toString()),
+            AssetEntity(22, "bonds", "Monthly income bond", ownerId = "parent", initialInvestedAmount = 100000.0,
+                interestRate = 9.6, payoutFrequency = "MONTHLY", tdsPercent = 10.0,
+                investmentDate = through.minusMonths(8).atDay(1).toString(), firstCouponDate = months.first().atDay(1).toString())
         )
-        db.portfolioDao().insertAssets(assets)
-
-        // Seed default recurring cash flows & SIPs
-        db.portfolioDao().insertRecurringCashFlows(getDefaultRecurringCashFlows())
-
-        // Snapshots from Jan 2026 to Aug 2026
-        val months = listOf(
-            "2026-01" to (2026 to 1),
-            "2026-02" to (2026 to 2),
-            "2026-03" to (2026 to 3),
-            "2026-04" to (2026 to 4),
-            "2026-05" to (2026 to 5),
-            "2026-06" to (2026 to 6),
-            "2026-07" to (2026 to 7),
-            "2026-08" to (2026 to 8)
+        val dao = db.portfolioDao()
+        listOf(Investor(), Investor("partner", "Partner"), Investor("parent", "Parent")).forEach { dao.saveInvestor(it) }
+        dao.insertAssets(assets)
+        val plans = getDefaultRecurringCashFlows().map { flow ->
+            flow.copy(startMonth = months.first().toString(), ownerId = assets.find { it.id == flow.assetId }?.ownerId ?: "self",
+                notes = when (flow.type) {
+                    "SALARY" -> "Payroll/self/SALARY"
+                    "MEAL_COUPON" -> "Payroll/self/MEAL"
+                    else -> flow.notes
+                })
+        } + listOf(
+            RecurringCashFlowEntity(12, "Payroll PF", "PPF_EPF_CONTRIBUTION", "epf", 14, 6000.0,
+                months.first().toString(), dayOfMonth = 1, notes = "Payroll/self/PF"),
+            RecurringCashFlowEntity(13, "RD • next six months", "RD", "recurring_deposits", 21, 2500.0,
+                through.plusMonths(1).toString(), endMonth = through.plusMonths(6).toString(), ownerId = "parent"),
+            RecurringCashFlowEntity(14, "Quarterly PPF", "RECURRING_INVESTMENT", "ppf", 20, 2000.0,
+                through.plusMonths(3).toString(), frequency = "QUARTERLY", installmentAmount = 6000.0, ownerId = "partner")
         )
-
-        val snapshots = months.map { (id, pair) ->
-            MonthlySnapshotEntity(id = id, year = pair.first, month = pair.second, notes = "Monthly snapshot for $id")
+        dao.insertRecurringCashFlows(plans)
+        dao.insertSnapshots(months.map { MonthlySnapshotEntity(it.toString(), it.year, it.monthValue, notes = "Sample") })
+        val bond = assets.single { it.id == 12L }
+        IncomeSchedule.payouts(assets.single { it.id == 22L }, months.first(), through).forEach { dao.saveReceipt(it.draft()) }
+        months.forEach { month ->
+            dao.saveSlip(SalarySlip("self", month.toString(), 200000.0, 28800.0, 6000.0, 200.0, 165000.0, 3000.0))
+            dao.savePlan(TaxPlan("self", if (month.monthValue >= 4) month.year else month.year - 1,
+                extra80C = 35000.0, health = 20000.0, nps = 50000.0, age = 34))
         }
-        db.portfolioDao().insertSnapshots(snapshots)
+        IncomeSchedule.payouts(bond, months.first(), through).forEach { dao.saveReceipt(it.draft()) }
 
         // Realistic values growth per month
         val baseValues = mapOf(
@@ -363,45 +396,47 @@ object DatabaseInitializer {
             14L to (680000.0 to 560000.0),
             15L to (260000.0 to 200000.0),
             16L to (180000.0 to 145000.0),
+            18L to (6200000.0 to 5500000.0),
+            19L to (30000.0 to 30000.0),
+            20L to (100000.0 to 100000.0),
+            21L to (50000.0 to 50000.0),
+            22L to (100000.0 to 100000.0),
             17L to (18000.0 to 18000.0)
         )
 
-        val monthFactors = listOf(
-            "2026-01" to (1.000 to 1.000),
-            "2026-02" to (1.015 to 1.008),
-            "2026-03" to (1.032 to 1.016),
-            "2026-04" to (1.048 to 1.025),
-            "2026-05" to (1.065 to 1.033),
-            "2026-06" to (1.082 to 1.042),
-            "2026-07" to (1.104 to 1.050),
-            "2026-08" to (1.128 to 1.060)
-        )
-
-        val assetValues = mutableListOf<AssetMonthlyValueEntity>()
-        monthFactors.forEach { (snapshotId, factors) ->
-            val (marketFactor, investedFactor) = factors
-            baseValues.forEach { (assetId, pair) ->
-                val (baseCurrent, baseInvested) = pair
-                val variation = when (assetId) {
-                    3L, 4L, 5L -> marketFactor * 1.03
-                    6L, 7L, 8L -> marketFactor * 1.02
-                    11L -> marketFactor * 1.05
-                    14L, 15L -> marketFactor * 1.015
-                    else -> marketFactor
+        // The opening statement already contains its first instalment. Subsequent deposits
+        // increase both value and cost. Cash and stored benefits never earn a market return.
+        val market = listOf(1.0, 1.015, 1.032, 1.018, 1.065, 1.082, 1.074, 1.128)
+        val cashIds = assets.filter { it.categoryId in setOf("bank_balance", "meal_card") }.map { it.id }
+        val assetValues = months.flatMapIndexed { index, month ->
+            val id = month.toString()
+            baseValues.map { (assetId, pair) ->
+                val (opening, cost) = pair
+                val contribution = plans.filter { it.assetId == assetId && it.type in setOf("SIP", "PPF_EPF_CONTRIBUTION") }
+                    .sumOf { it.amountDue(id) }
+                val deposited = index * contribution
+                val factor = when (assetId) {
+                    in cashIds, in 18L..22L -> 1.0
+                    12L -> 1.0 + (market[index] - 1.0) * 0.1
+                    13L, 14L -> 1.0 + 0.006 * index
+                    else -> market[index]
                 }
-                val roundedValue = Math.round(baseCurrent * variation / 500.0) * 500.0
-                val roundedInvested = Math.round(baseInvested * investedFactor / 500.0) * 500.0
-                assetValues.add(
-                    AssetMonthlyValueEntity(
-                        assetId = assetId,
-                        snapshotId = snapshotId,
-                        value = roundedValue,
-                        investedAmount = roundedInvested
-                    )
-                )
+                val value = Math.round(opening * factor / 100.0) * 100.0 + deposited
+                val sold = assetId == 8L && index >= 5
+                AssetMonthlyValueEntity(assetId, id, value - if (sold) 20000 else 0,
+                    if (assetId in cashIds) value else cost + deposited - if (sold) 15000 else 0,
+                    contributions = contribution, withdrawals = if (sold && index == 5) 20000.0 else 0.0)
             }
         }
-        db.portfolioDao().insertAssetValues(assetValues)
+        dao.insertAssetValues(assetValues)
+        // The initial purchase precedes the first statement's contribution.
+        assets.forEach { asset ->
+            val paid = assetValues.first { it.assetId == asset.id }.contributions
+            if (paid > 0) dao.updateAsset(asset.copy(initialInvestedAmount = asset.initialInvestedAmount - paid))
+        }
+        dao.insertTrades(assetValues.filter { it.contributions > 0 || it.withdrawals > 0 }.map {
+            InvestmentTrade(assetId = it.assetId, date = "${it.snapshotId}-01", amount = it.contributions - it.withdrawals)
+        })
 
         // Seed sample expenses
         val sampleExpenses = mutableListOf<ExpenseEntity>()
@@ -416,7 +451,8 @@ object DatabaseInitializer {
             "miscellaneous" to (5500.0 to "Household supplies")
         )
 
-        months.forEachIndexed { index, (snapshotId, _) ->
+        months.forEachIndexed { index, month ->
+            val snapshotId = month.toString()
             val expenseFactor = 1.0 + (index * 0.02)
             expenseBases.forEach { (catId, pair) ->
                 val (amt, title) = pair
@@ -427,28 +463,29 @@ object DatabaseInitializer {
                         expenseCategoryId = catId,
                         amount = roundedAmt,
                         title = title,
-                        dateMillis = System.currentTimeMillis() - ((8 - index) * 30L * 86400000L)
+                        dateMillis = month.atDay(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     )
                 )
             }
         }
         db.expenseDao().insertExpenses(sampleExpenses)
         
-        // Seed sample loans & insurance policies
-        db.loanDao().clearAllLoans()
-        db.loanDao().insertLoans(getDefaultSampleLoans())
-        db.insuranceDao().clearAllInsurances()
-        db.insuranceDao().insertInsurances(getDefaultSampleInsurances())
-
-        // Seed user's 14 credit cards if table is empty
-        if (db.creditCardDao().getAllCardsList().isEmpty()) {
-            db.creditCardDao().insertCards(getDefaultUserCreditCards())
-        }
-
-        // Seed cashback & refund items if table is empty
-        if (db.cashbackRefundDao().getAllItemsList().isEmpty()) {
-            db.cashbackRefundDao().insertItems(getDefaultCashbackRefunds())
-        }
+        db.loanDao().insertLoans(getDefaultSampleLoans().map {
+            it.copy(startDate = YearMonth.parse(it.startDate.take(7)).plusMonths(shift).toString())
+        })
+        db.insuranceDao().insertInsurances(getDefaultSampleInsurances().map { it.copy(renewalDate = shifted(it.renewalDate)) })
+        db.creditCardDao().insertCards(getDefaultUserCreditCards().map {
+            it.copy(statementDate = shifted(it.statementDate), dueDate = shifted(it.dueDate))
+        })
+        val card = getDefaultUserCreditCards().first { it.totalDue > 0 }
+        db.creditCardDao().insertStatements(months.map { m ->
+            CreditCardStatementEntity(cardId = card.id, statementDate = m.atDay(1).toString(),
+                dueDate = m.atDay(20).toString(), totalDue = card.totalDue, spends = card.totalDue,
+                isPaid = m < through, paidAmount = if (m < through) card.totalDue else null)
+        })
+        db.cashbackRefundDao().insertItems(getDefaultCashbackRefunds().map {
+            it.copy(expectedDate = shifted(it.expectedDate), receivedDate = it.receivedDate?.let(::shifted))
+        })
     }
 
     fun getDefaultSampleLoans(): List<LoanEntity> {
@@ -579,6 +616,8 @@ object DatabaseInitializer {
     }
 
     suspend fun clearAllUserData(db: AppDatabase) {
+        db.portfolioDao().clearTrades()
+        db.portfolioDao().clearDocuments()
         db.portfolioDao().clearInvestors()
         db.portfolioDao().clearSlips()
         db.portfolioDao().clearPlans()
@@ -611,7 +650,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-02",
                 billingCycleDay = 2,
                 paymentDueDays = 18,
-                savedPassword = "prak0105",
+                savedPassword = "",
                 cardNetwork = "VISA",
                 colorHex = "#9A3412",
                 isActive = true,
@@ -632,7 +671,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-20",
                 billingCycleDay = 20,
                 paymentDueDays = 20,
-                savedPassword = "prak0105",
+                savedPassword = "",
                 cardNetwork = "Mastercard",
                 colorHex = "#EA580C",
                 isActive = true,
@@ -653,7 +692,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-12",
                 billingCycleDay = 12,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "Mastercard",
                 colorHex = "#F97316",
                 isActive = true,
@@ -674,7 +713,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-18",
                 billingCycleDay = 18,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "RuPay",
                 colorHex = "#4F46E5",
                 isActive = true,
@@ -695,7 +734,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-22",
                 billingCycleDay = 22,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "VISA",
                 colorHex = "#1E40AF",
                 isActive = true,
@@ -716,7 +755,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-14",
                 billingCycleDay = 14,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "VISA",
                 colorHex = "#991B1B",
                 isActive = true,
@@ -737,7 +776,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-28",
                 billingCycleDay = 28,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "VISA",
                 colorHex = "#BE185D",
                 isActive = true,
@@ -758,7 +797,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-10",
                 billingCycleDay = 10,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "Mastercard",
                 colorHex = "#831843",
                 isActive = true,
@@ -779,7 +818,7 @@ object DatabaseInitializer {
                 statementDate = "2026-08-18",
                 billingCycleDay = 18,
                 paymentDueDays = 18,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "RuPay",
                 colorHex = "#0369A1",
                 isActive = true,
@@ -800,7 +839,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-15",
                 billingCycleDay = 15,
                 paymentDueDays = 20,
-                savedPassword = "prak0105",
+                savedPassword = "",
                 cardNetwork = "Mastercard",
                 colorHex = "#854D0E",
                 isActive = true,
@@ -821,7 +860,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-24",
                 billingCycleDay = 24,
                 paymentDueDays = 20,
-                savedPassword = "prak0105",
+                savedPassword = "",
                 cardNetwork = "VISA",
                 colorHex = "#DC2626",
                 isActive = true,
@@ -842,7 +881,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-30",
                 billingCycleDay = 30,
                 paymentDueDays = 20,
-                savedPassword = "0105",
+                savedPassword = "",
                 cardNetwork = "VISA",
                 colorHex = "#991B1B",
                 isActive = true,
@@ -863,7 +902,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-15",
                 billingCycleDay = 15,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "RuPay",
                 colorHex = "#047857",
                 isActive = true,
@@ -884,7 +923,7 @@ object DatabaseInitializer {
                 statementDate = "2026-09-26",
                 billingCycleDay = 26,
                 paymentDueDays = 20,
-                savedPassword = "PRAK0105",
+                savedPassword = "",
                 cardNetwork = "VISA",
                 colorHex = "#0D9488",
                 isActive = true,

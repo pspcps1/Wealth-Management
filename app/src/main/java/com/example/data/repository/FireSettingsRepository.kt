@@ -16,6 +16,12 @@ class FireSettingsRepository(private val context: Context) {
     private val _fireSettings = MutableStateFlow(loadSettings())
     val fireSettings: StateFlow<FireSettings> = _fireSettings.asStateFlow()
 
+    // Keep other open Dashboard and Reports view models synchronized after edits or restore.
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        _fireSettings.value = loadSettings()
+    }
+    init { prefs.registerOnSharedPreferenceChangeListener(listener) }
+
     private fun loadSettings(): FireSettings {
         val ret = prefs.getFloat("fire_expected_return", 12.0f).toDouble()
         val inf = prefs.getFloat("fire_inflation", 6.0f).toDouble()

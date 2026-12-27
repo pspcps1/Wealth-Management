@@ -16,6 +16,8 @@ enum class ReportTimeGranularity(val label: String, val shortLabel: String) {
 
 enum class ReportCategoryTab(val id: String, val title: String, val emoji: String) {
     INSIGHTS("insights", "Insights Hub", "💡"),
+    CATEGORIES("categories", "Categories", "📊"),
+    FORECAST("forecast", "Forecast", "📈"),
     WEALTH("wealth", "1. Wealth", "🏛️"),
     PORTFOLIO("portfolio", "2. Portfolio", "📈"),
     CASH_FLOW("cash_flow", "3. Cash Flow", "💸"),
@@ -279,6 +281,8 @@ data class CustomAdhocFilteredReport(
 )
 
 data class ComprehensiveAnalyticsPack(
+    val performanceByCategory: List<com.example.domain.finance.CategoryPerformance> = emptyList(),
+    val plan: com.example.domain.finance.Planning? = null,
     val activeSnapshotLabel: String = "",
     val hasOpeningBalance: Boolean = false,
     val comparisonSnapshotLabel: String = "",
@@ -296,5 +300,6 @@ data class ComprehensiveAnalyticsPack(
     val taxReport: TaxComplianceReport = TaxComplianceReport(),
     val customReport: CustomAdhocFilteredReport = CustomAdhocFilteredReport(),
     val insights: List<FinancialInsightCardModel> = emptyList(),
-    val investmentHistory: List<HistoricalDataPoint> = emptyList()
+    val investmentHistory: List<HistoricalDataPoint> = emptyList(),
+    val carriedCount: Int = 0
 )

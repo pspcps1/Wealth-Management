@@ -38,6 +38,8 @@ import com.example.ui.components.BrowseBackupFilesDialog
 import com.example.ui.theme.*
 import com.example.util.FinancialPrivacyManager
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -699,7 +701,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Every day you open the app, your complete portfolio data (investments, valuations, SIPs, loans, insurance, and expenses) is automatically archived to your phone's storage in standard JSON format.",
+                            text = "When enabled, the first launch each day saves an unencrypted JSON file, including payslips and original documents, to available storage. Files may appear in shared Documents/portfolioBackup.",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary,
                             lineHeight = 16.sp
@@ -872,6 +874,7 @@ fun SettingsScreen(
 
             // Google Drive & Cloud Backup Card
             item {
+                var confirmRestore by remember { mutableStateOf<String?>(null) }
                 var showBackupExportDialog by remember { mutableStateOf(false) }
                 var showBackupRestoreDialog by remember { mutableStateOf(false) }
                 var generatedBackupJson by remember { mutableStateOf("") }
@@ -879,17 +882,50 @@ fun SettingsScreen(
                 val coroutineScope = rememberCoroutineScope()
                 val context = LocalContext.current
 
+                val documents by viewModel.documents.collectAsState(initial = emptyList())
+                var pendingDocument by remember { mutableStateOf("") }
+                val download = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+                    if (it != null) viewModel.exportDocument(pendingDocument, it)
+                }
+                if (documents.isNotEmpty()) {
+                    var open by remember { mutableStateOf(false) }
+                    Column {
+                        TextButton({ open = !open }) { Text("Saved documents (${documents.size})") }
+                        if (open) documents.forEach { key ->
+                            TextButton({
+                                pendingDocument = key
+                                download.launch(key.replace("/", "-") + if (key.startsWith("Statement/")) "" else ".pdf")
+                            }) { Text("Save copy · $key") }
+                        }
+                    }
+                }
+                confirmRestore?.let { content ->
+                    AlertDialog(onDismissRequest = { confirmRestore = null },
+                        title = { Text("Restore portfolio?") },
+                        text = { Text("A full backup replaces all profiles, records and documents. Save a copy of your current data first. Older JSON imports merge matching records.") },
+                        confirmButton = { TextButton({ confirmRestore = null; viewModel.restoreFullBackup(content) }) { Text("Restore") } },
+                        dismissButton = { TextButton({ confirmRestore = null }) { Text("Cancel") } })
+                }
+
                 // Launcher to save backup directly as a .json file into Google Drive or device
                 val exportFileLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.CreateDocument("application/json")
                 ) { uri: Uri? ->
                     if (uri != null && generatedBackupJson.isNotBlank()) {
-                        try {
-                            context.contentResolver.openOutputStream(uri)?.use { stream ->
-                                stream.write(generatedBackupJson.toByteArray())
+                        coroutineScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                                        it.write(generatedBackupJson)
+                                    }
+                                }
+                                generatedBackupJson = ""
+                                showBackupExportDialog = false
+                                Toast.makeText(context, "Full backup saved", Toast.LENGTH_SHORT).show()
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Could not save backup", Toast.LENGTH_LONG).show()
                             }
-                            showBackupExportDialog = false
-                        } catch (_: Exception) {}
+                        }
                     }
                 }
 
@@ -898,13 +934,16 @@ fun SettingsScreen(
                     contract = ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
                     if (uri != null) {
-                        try {
-                            val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                            if (!content.isNullOrBlank()) {
-                                viewModel.restoreFullBackup(content.trim())
+                        coroutineScope.launch {
+                            try {
+                                confirmRestore = withContext(Dispatchers.IO) {
+                                    requireNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use { it.readText().trim() }
+                                }
                                 showBackupRestoreDialog = false
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Could not read backup", Toast.LENGTH_LONG).show()
                             }
-                        } catch (_: Exception) {}
+                        }
                     }
                 }
 
@@ -947,7 +986,7 @@ fun SettingsScreen(
                                     color = HighDensityTextPrimary
                                 )
                                 Text(
-                                    text = "100% Free • Private personal backup",
+                                    text = "Full application backup",
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                     color = Emerald500,
                                     fontWeight = FontWeight.SemiBold
@@ -956,7 +995,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Back up or restore all historical monthly snapshots, asset valuations, recurring flows, expenses, and profile in one secure archive file.",
+                            text = "Full backup includes all profiles, history, trades, tax plans, photos and original documents. JSON files are unencrypted. Keep them in private storage. Device locks and passwords stay on this device.",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary
                         )
@@ -969,9 +1008,12 @@ fun SettingsScreen(
                                 onClick = {
                                     coroutineScope.launch {
                                         isGeneratingBackup = true
-                                        generatedBackupJson = viewModel.getFullBackupJson()
-                                        isGeneratingBackup = false
-                                        showBackupExportDialog = true
+                                        try {
+                                            generatedBackupJson = viewModel.getFullBackupJson()
+                                            showBackupExportDialog = true
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "Backup failed. Check your documents and storage.", Toast.LENGTH_LONG).show()
+                                        } finally { isGeneratingBackup = false }
                                     }
                                 },
                                 modifier = Modifier
@@ -1006,7 +1048,7 @@ fun SettingsScreen(
 
                 // Backup Export & Drive Sync Dialog
                 if (showBackupExportDialog) {
-                    val clipboardManager = LocalClipboardManager.current
+
 
                     AlertDialog(
                         onDismissRequest = { showBackupExportDialog = false },
@@ -1054,52 +1096,6 @@ fun SettingsScreen(
                                     Text("Save Directly to Google Drive / Files", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            clipboardManager.setText(AnnotatedString(generatedBackupJson))
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Copy JSON", fontSize = 11.sp)
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            val sendIntent = Intent().apply {
-                                                action = Intent.ACTION_SEND
-                                                putExtra(Intent.EXTRA_TEXT, generatedBackupJson)
-                                                putExtra(Intent.EXTRA_SUBJECT, "Portfolio_Backup_${System.currentTimeMillis()}.json")
-                                                type = "application/json"
-                                            }
-                                            val shareIntent = Intent.createChooser(sendIntent, "Share via Google Drive, Mail or WhatsApp")
-                                            context.startActivity(shareIntent)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Share Archive", fontSize = 11.sp)
-                                    }
-                                }
-
-                                OutlinedTextField(
-                                    value = generatedBackupJson.take(300) + if (generatedBackupJson.length > 300) "\n... [${generatedBackupJson.length} bytes total]" else "",
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Backup Preview") },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(100.dp),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
                             }
                         },
                         confirmButton = {
@@ -1177,7 +1173,7 @@ fun SettingsScreen(
                             Button(
                                 onClick = {
                                     if (restoreJsonText.isNotBlank()) {
-                                        viewModel.restoreFullBackup(restoreJsonText.trim())
+                                        confirmRestore = restoreJsonText.trim()
                                         showBackupRestoreDialog = false
                                     }
                                 },
@@ -1308,7 +1304,7 @@ fun SettingsScreen(
                                     color = HighDensityTextPrimary
                                 )
                                 Text(
-                                    text = "Populates 8 months of historical data (Jan 2026 - Aug 2026)",
+                                    text = "Latest 8 months including this month",
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                     color = HighDensityTextSecondary
                                 )
@@ -1316,7 +1312,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Includes realistic balances across Mutual Funds, Indian Stocks, US Stocks, Digital Gold, EPF, NPS, Sodexo, monthly SIPs, expenses, active loans, and insurance policies to experience all charts and protection dashboards.",
+                            text = "Explore a separate sample portfolio. Your existing balances stay in place. Sample entries disappear when you exit the demo.",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary
                         )

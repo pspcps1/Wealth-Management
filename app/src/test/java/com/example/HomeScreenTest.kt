@@ -34,10 +34,17 @@ import org.robolectric.annotation.GraphicsMode
 class HomeScreenTest {
     @get:Rule val ui = createComposeRule()
 
+    // Robolectric can reuse the process-wide Room singleton across test methods.
+    private fun freshPortfolio(app: Application): PortfolioRepository {
+        val db = AppDatabase.getInstance(app)
+        runBlocking(kotlinx.coroutines.Dispatchers.IO) { db.clearAllTables() }
+        return PortfolioRepository(db)
+    }
+
     @Test fun reviewHouseholdAndOpenTaxPlan() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val db = AppDatabase.getInstance(app)
-        val repo = PortfolioRepository(db)
+        val repo = freshPortfolio(app)
         val last = YearMonth.now()
         runBlocking {
             repo.ensureDefaults()
@@ -185,5 +192,94 @@ class HomeScreenTest {
         ui.onNodeWithText("₹5,850").assertExists()
         ui.onNodeWithText("TDS withheld").performScrollTo()
         capture(view, "cashflow")
+    }
+
+    @Test fun settingsSampleOpensOnCurrentBalancesAndExitsToOriginalPortfolio() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        com.example.util.AutoBackupManager.setAutoBackupConfigured(app, true)
+        com.example.util.AutoBackupManager.setAutoBackupEnabled(app, false)
+        FinancialPrivacyManager.setHideByDefault(app, false)
+        FinancialPrivacyManager.setAmountsVisible(true)
+        val original = freshPortfolio(app)
+        val month = YearMonth.now().toString()
+        runBlocking {
+            original.ensureDefaults()
+            val id = original.saveAsset(AssetEntity(name = "Personal", categoryId = "bank_balance"))
+            original.saveAssetValue(AssetMonthlyValueEntity(id, month, 12345.0, 12345.0))
+        }
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme { MainAppContainer() }
+        }
+        fun waitFor(text: String) = ui.waitUntil(60000) {
+            ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        fun openItem(tag: String) {
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
+            ui.onNodeWithTag(tag).performScrollTo().performClick()
+        }
+        waitFor("₹12,345")
+        ui.onNodeWithText("Add Record").assertDoesNotExist()
+        ui.onNodeWithTag("nav_item_more").performScrollTo().performClick()
+        openItem("btn_more_settings")
+        openItem("btn_seed_demo_data")
+        waitFor("₹1,05,24,800")
+        ui.onNodeWithTag("exit_demo").assertIsDisplayed()
+        capture(view, "sample-dashboard")
+        ui.onNodeWithTag("nav_item_portfolio").performScrollTo().performClick()
+        waitFor("Investment value  ₹40,76,800")
+        ui.onNodeWithText("₹1,05,24,800").assertIsDisplayed()
+        ui.onNodeWithText("₹31,82,000").assertIsDisplayed()
+        capture(view, "sample-holdings")
+        ui.onNodeWithTag("nav_item_reports").performScrollTo().performClick()
+        waitFor("₹40,76,800")
+        ui.onNodeWithText("₹1,05,24,800").assertExists()
+        capture(view, "sample-reports")
+        ui.onNodeWithText("Categories").performScrollTo().performClick()
+        waitFor("Investment categories")
+        capture(view, "sample-categories")
+        ui.onNodeWithText("Forecast").performScrollTo().performClick()
+        waitFor("Investment forecast")
+        capture(view, "sample-forecast")
+        ui.onNodeWithTag("nav_item_tax").performScrollTo().performClick()
+        waitFor("Me")
+        ui.onNodeWithText("Me").performClick()
+        waitFor("Automatic monthly credits")
+        capture(view, "sample-tax")
+        ui.onNodeWithTag("exit_demo").performClick()
+        waitFor("₹12,345")
+        ui.onNodeWithTag("exit_demo").assertDoesNotExist()
+        runBlocking {
+            org.junit.Assert.assertEquals("Personal", original.getAllAssetsList().single().name)
+            org.junit.Assert.assertEquals(12345.0, original.getValuesBySnapshotList(month).single().value, .01)
+        }
+    }
+
+    @Test fun projectionControlsRecalculateActualFundAndFutureSip() {
+        val bucket = InvestmentBucket("mutual_funds", "Fund", 100000.0, 80000.0, listOf(
+            RecurringCashFlowEntity(name = "Plan", startMonth = "2023-01", monthlyAmount = 1000.0)))
+        val plan = Planning(YearMonth.of(2025, 1), listOf(bucket, bucket.copy(id = "epf")), 65000.0,
+            25000.0, 200000.0, 0.0, com.example.domain.model.FireSettings())
+        FinancialPrivacyManager.setAmountsVisible(true)
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme {
+                Column(Modifier.fillMaxSize().background(Color(0xffF3F6F8)).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    com.example.ui.screens.reports.ProjectionPanel(plan, true)
+                }
+            }
+        }
+        ui.onAllNodesWithText("₹1,00,000").onFirst().assertExists()
+        ui.onNodeWithText("₹1,000").assertExists()
+        capture(view, "sample-sip")
+        ui.onNodeWithText("2Y").performClick()
+        ui.onAllNodes(hasSetTextAction())[1].performTextReplacement("0")
+        ui.onAllNodes(hasSetTextAction())[2].performTextReplacement("500")
+        ui.onNodeWithText("₹36,000").assertExists()
+        ui.onAllNodesWithText("₹1,36,000").onFirst().assertExists()
+        ui.onNodeWithText("10Y").performClick()
+        ui.onAllNodesWithText("₹2,80,000").onFirst().assertExists()
     }
 }

@@ -473,9 +473,9 @@ fun PortfolioReportSectionContent(
                         modifier = Modifier.weight(1f)
                     )
                     SummaryStatBox(
-                        title = "Estimated realised gain",
-                        value = FinancialPrivacyManager.formatInrCompact(perf.realizedGain, isPrivacyMasked),
-                        subtitle = "Redemptions / Matured",
+                        title = "Realised this month",
+                        value = if (perf.realizedComplete) FinancialPrivacyManager.formatInrCompact(perf.realizedGain, isPrivacyMasked) else "—",
+                        subtitle = if (perf.realizedComplete) "Proceeds less cost sold" else "Check remaining cost",
                         valueColor = Slate900,
                         modifier = Modifier.weight(1f)
                     )

@@ -30,7 +30,7 @@ data class AssetItemEntry(
     val isUpdated: Boolean = false,
     val existingNotes: String = ""
 ) {
-    val isCashAsset: Boolean get() = category.groupType == "CASH" || category.id == "bank_balance" || category.id == "cash"
+    val isCashAsset: Boolean get() = category.groupType in setOf("CASH", "BENEFIT") || category.id == "bank_balance" || category.id == "cash"
     val currentValueDouble: Double get() = MathExpressionEvaluator.evaluate(enteredValue) ?: 0.0
     val investedAmountDouble: Double get() = if (isCashAsset) {
         currentValueDouble
@@ -52,9 +52,10 @@ data class MonthlyUpdateUiState(
     val saveSuccessMessage: String? = null
 )
 
-class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db, scopeOwner)
 
     private val _uiState = MutableStateFlow(MonthlyUpdateUiState())

@@ -51,6 +51,8 @@ internal fun BalanceOverview(
             fontWeight = FontWeight.Bold, fontSize = 11.sp)
         Text(CurrencyFormatter.formatInr(summary.totalValue), color = Color.White, fontWeight = FontWeight.Bold,
             fontSize = if (LocalDensity.current.fontScale > 1.2f) 24.sp else 30.sp, lineHeight = 34.sp)
+        if (summary.carriedCount > 0) Text("${summary.carriedCount} balances carried forward · confirm in Entry",
+            color = accent, fontSize = 12.sp)
         if (current && householdDebt > 0) {
             BalanceLine("Loans and cards", CurrencyFormatter.formatInr(householdDebt))
             BalanceLine("Net worth", CurrencyFormatter.formatInr(net))
@@ -92,8 +94,10 @@ internal fun BalanceOverview(
                     fontSize = 12.sp, color = accent, fontWeight = FontWeight.SemiBold)
             }
         } else {
-            BalanceLine("Recorded cost", CurrencyFormatter.formatInr(summary.totalInvested))
-            BalanceLine("Value above or below cost", signed(summary.totalValue - summary.totalInvested))
+            if (summary.investmentReturn.totalInvested > 0) {
+                BalanceLine("Investment cost", CurrencyFormatter.formatInr(summary.investmentReturn.totalInvested))
+                BalanceLine("Investment gain or loss", signed(summary.investmentReturn.totalGainLoss))
+            }
             Text(if (summary.totalValue == 0.0) "Import a statement or use Entry to start this month."
                 else "No opening balance for this period. Compare against cost below.",
                 color = light, fontSize = 12.sp, lineHeight = 17.sp)

@@ -30,6 +30,7 @@ import com.example.ui.theme.*
 @Composable
 fun EditFireSettingsDialog(
     currentSettings: FireSettings,
+    connected: com.example.domain.finance.Planning? = null,
     onDismiss: () -> Unit,
     onSave: (FireSettings) -> Unit
 ) {
@@ -175,6 +176,10 @@ fun EditFireSettingsDialog(
                 }
 
                 // Row 2: Monthly Expenses & Monthly Investments
+                connected?.let {
+                    Text("From your records · spending ${CurrencyFormatter.formatInr(it.expenses)} · next deposits ${CurrencyFormatter.formatInr(it.next)}. Saved amounts below apply only when records are missing.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 OutlinedTextField(
                     value = monthlyExpensesText,
                     onValueChange = { monthlyExpensesText = it.filter { ch -> ch.isDigit() } },
@@ -191,7 +196,7 @@ fun EditFireSettingsDialog(
                 OutlinedTextField(
                     value = monthlyInvestmentText,
                     onValueChange = { monthlyInvestmentText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Monthly Investments / Total SIPs") },
+                    label = { Text("Fallback monthly investment") },
                     prefix = { Text("₹ ", fontWeight = FontWeight.Bold, color = HighDensityPrimary) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -295,11 +300,15 @@ fun EditFireSettingsDialog(
                 }
 
                 Button(
+                    enabled = listOf(returnRateText, inflationRateText, stepUpText).all { (it.toDoubleOrNull() ?: -1.0) in 0.0..100.0 } &&
+                        (swrRateText.toDoubleOrNull() ?: 0.0) in 0.01..100.0 &&
+                        listOf(monthlyExpensesText, monthlyInvestmentText).all { (it.toDoubleOrNull() ?: -1.0) in 0.0..1e12 } &&
+                        listOf(currentAgeText, targetAgeText).all { (it.toIntOrNull() ?: 0) in 1..120 },
                     onClick = {
                         val ret = returnRateText.toDoubleOrNull() ?: 12.0
                         val inf = inflationRateText.toDoubleOrNull() ?: 6.0
-                        val exp = monthlyExpensesText.toDoubleOrNull() ?: 50000.0
-                        val inv = monthlyInvestmentText.toDoubleOrNull() ?: 50000.0
+                        val exp = monthlyExpensesText.toDouble()
+                        val inv = monthlyInvestmentText.toDouble()
                         val age = currentAgeText.toIntOrNull() ?: 28
                         val tAge = targetAgeText.toIntOrNull() ?: 45
                         val swr = swrRateText.toDoubleOrNull() ?: 3.5

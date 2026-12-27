@@ -35,9 +35,10 @@ data class ExpensesUiState(
     val lastAddedExpenseDateMillis: Long? = null
 )
 
-class ExpensesViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null) : AndroidViewModel(application) {
+class ExpensesViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
+    private val db: AppDatabase = AppDatabase.getInstance(application)
+) : AndroidViewModel(application) {
 
-    private val db = AppDatabase.getInstance(application)
     private val repository = PortfolioRepository(db, scopeOwner)
 
     private val _uiState = MutableStateFlow(ExpensesUiState())

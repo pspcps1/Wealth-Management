@@ -6,6 +6,29 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PortfolioDao {
+    @Query("SELECT * FROM investment_trades ORDER BY date, id")
+    fun trades(): Flow<List<InvestmentTrade>>
+    @Query("SELECT * FROM investment_trades ORDER BY date, id")
+    suspend fun tradeList(): List<InvestmentTrade>
+    @Insert suspend fun insertTrades(rows: List<InvestmentTrade>)
+    @Query("DELETE FROM investment_trades WHERE assetId=:asset AND substr(date,1,7)=:month")
+    suspend fun removeTrades(asset: Long, month: String)
+    @Query("DELETE FROM investment_trades WHERE assetId=:id")
+    suspend fun clearAssetTrades(id: Long)
+    @Query("DELETE FROM investment_trades WHERE substr(date,1,7)=:month")
+    suspend fun clearMonthTrades(month: String)
+    @Query("DELETE FROM investment_trades")
+    suspend fun clearTrades()
+    @Query("DELETE FROM documents")
+    suspend fun clearDocuments()
+    @Query("SELECT DISTINCT record FROM documents ORDER BY record")
+    fun documents(): Flow<List<String>>
+    @Query("DELETE FROM documents WHERE record=:record")
+    suspend fun removeDocument(record: String)
+    @Query("SELECT * FROM documents WHERE record=:record ORDER BY part")
+    suspend fun document(record: String): List<DocumentPart>
+    @Insert suspend fun insertPart(part: DocumentPart)
+
     @Query("SELECT * FROM income_receipts ORDER BY receivedDate DESC, id")
     fun observeReceipts(): Flow<List<IncomeReceipt>>
 

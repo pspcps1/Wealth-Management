@@ -108,6 +108,7 @@ data class PortfolioSummary(
     val growth: GrowthMetric,
     val timeRange: TimeRangeOption,
     val totalInvested: Double = 0.0,
+    val carriedCount: Int = 0,
     val investmentReturn: InvestmentReturnMetric = InvestmentReturnMetric(totalInvested, totalValue),
     val activeMonthlySips: Double = 0.0,
     val comparisonSnapshotId: String? = null,
