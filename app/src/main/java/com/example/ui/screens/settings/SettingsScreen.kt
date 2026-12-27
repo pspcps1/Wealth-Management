@@ -701,7 +701,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "Every day you open the app, your complete portfolio data (investments, valuations, SIPs, loans, insurance, and expenses) is automatically archived to your phone's storage in standard JSON format.",
+                            text = "When enabled, the first launch each day saves an unencrypted JSON file, including payslips and original documents, to available storage. Files may appear in shared Documents/portfolioBackup.",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary,
                             lineHeight = 16.sp

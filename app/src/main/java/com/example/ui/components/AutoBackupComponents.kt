@@ -60,7 +60,7 @@ fun AutoBackupPermissionPromptDialog(
             if (anyGranted) {
                 Toast.makeText(context, "Permissions granted! Taking daily backup...", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, "Daily backup enabled in private app storage.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Daily backup enabled using available storage.", Toast.LENGTH_SHORT).show()
             }
             isProcessing = false
             onEnabled()
@@ -112,7 +112,7 @@ fun AutoBackupPermissionPromptDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "Whenever you open the app, a complete encrypted-ready JSON backup of all your investments, valuations, loans, and expenses will be saved to your device folder:",
+                    text = "Daily backups include all profiles, pay and tax records, images and original documents. Anyone with this unencrypted file can read them. Enable only if you trust this storage location.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF334155),
                     lineHeight = 18.sp
@@ -233,7 +233,7 @@ fun AutoBackupPermissionPromptDialog(
                 },
                 modifier = Modifier.testTag("btn_dismiss_daily_auto_backup")
             ) {
-                Text("Remind Me Later", color = Color(0xFF64748B))
+                Text("Keep disabled", color = Color(0xFF64748B))
             }
         }
     )

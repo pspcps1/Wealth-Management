@@ -148,8 +148,12 @@ internal data class PortableLedger(
 }
 
 suspend fun AppDatabase.storeDocument(context: Context, uri: android.net.Uri, key: String) = withContext(Dispatchers.IO) {
+    storeDocument(key, requireNotNull(context.contentResolver.openInputStream(uri)))
+}
+
+suspend fun AppDatabase.storeDocument(key: String, source: java.io.InputStream) = withContext(Dispatchers.IO) {
     val dao = portfolioDao()
-    requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+    source.use { input ->
         PortfolioRepository(this@storeDocument).transaction {
             dao.removeDocument(key)
             val buffer = ByteArray(96 * 1024)

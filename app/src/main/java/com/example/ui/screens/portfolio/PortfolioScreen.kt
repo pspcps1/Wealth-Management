@@ -544,7 +544,7 @@ fun PortfolioScreen(
                                         val catXirr = state.categoryXirrMap[category.id]
                                         val xirrPart = if (catXirr != null) " • XIRR: ${if (catXirr >= 0) "+" else ""}${String.format("%.1f", catXirr)}%" else ""
                                         Text(
-                                            text = if (totalCatInvested > 0) "Inv: ${CurrencyFormatter.formatInr(totalCatInvested)} • Gain: ${CurrencyFormatter.formatGrowthPercentage(catReturnPct)}$xirrPart" else "${holdings.size} holdings$xirrPart",
+                                            text = if (category.countsForReturns() && totalCatInvested > 0) "Inv: ${CurrencyFormatter.formatInr(totalCatInvested)} • Gain: ${CurrencyFormatter.formatGrowthPercentage(catReturnPct)}$xirrPart" else "${holdings.size} holdings$xirrPart",
                                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                             color = if (totalCatGain >= 0) Color(0xFF16A34A) else Color(0xFFDC2626)
                                         )
@@ -616,7 +616,7 @@ fun PortfolioScreen(
                                                             }
                                                         }
 
-                                                        if (holding.investedAmount > 0) {
+                                                        if (holding.category.countsForReturns() && holding.investedAmount > 0) {
                                                             val gainLoss = holding.gainLossAmount
                                                             val retPct = holding.returnPercentage
                                                             val isGain = gainLoss >= 0
@@ -813,32 +813,34 @@ fun PortfolioScreen(
                                 }
                             }
 
-                            HorizontalDivider(color = Color(0xFFE2E8F0))
+                            if (holding.category.countsForReturns() && holding.investedAmount > 0) {
+                                HorizontalDivider(color = Color(0xFFE2E8F0))
 
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                val gainLoss = holding.gainLossAmount
-                                val returnPct = holding.returnPercentage
-                                val isPos = gainLoss >= 0
-                                Column {
-                                    Text("Absolute Return", style = MaterialTheme.typography.labelSmall, color = HighDensityTextSecondary)
-                                    Text(
-                                        text = "${if (isPos) "+" else ""}${CurrencyFormatter.formatInr(gainLoss)} (${if (isPos) "+" else ""}${String.format("%.1f", returnPct)}%)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isPos) Emerald500 else Ruby500
-                                    )
-                                }
-
-                                val xirr = holding.xirrSummary?.xirrPercentage
-                                if (xirr != null) {
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text("XIRR Return", style = MaterialTheme.typography.labelSmall, color = HighDensityTextSecondary)
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    val gainLoss = holding.gainLossAmount
+                                    val returnPct = holding.returnPercentage
+                                    val isPos = gainLoss >= 0
+                                    Column {
+                                        Text("Absolute Return", style = MaterialTheme.typography.labelSmall, color = HighDensityTextSecondary)
                                         Text(
-                                            text = "${if (xirr >= 0) "+" else ""}${String.format("%.2f", xirr)}% p.a.",
+                                            text = "${if (isPos) "+" else ""}${CurrencyFormatter.formatInr(gainLoss)} (${if (isPos) "+" else ""}${String.format("%.1f", returnPct)}%)",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = if (xirr >= 0) Color(0xFF15803D) else Color(0xFFB91C1C)
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isPos) Emerald500 else Ruby500
                                         )
+                                    }
+
+                                    val xirr = holding.xirrSummary?.xirrPercentage
+                                    if (xirr != null) {
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("XIRR Return", style = MaterialTheme.typography.labelSmall, color = HighDensityTextSecondary)
+                                            Text(
+                                                text = "${if (xirr >= 0) "+" else ""}${String.format("%.2f", xirr)}% p.a.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (xirr >= 0) Color(0xFF15803D) else Color(0xFFB91C1C)
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -463,7 +463,7 @@ fun DashboardScreen(
                 if (selectedDashboardMode == "ALL" || selectedDashboardMode == "WEALTH" || selectedDashboardMode == "FIRE") {
                     item {
                         DashboardGoals(
-                            monthlyExpenses = state.expenseSummary?.threeMonthAvg ?: 0.0,
+                            monthlyExpenses = state.planning?.resolved?.monthlyExpenses ?: 0.0,
                             assets = state.assets,
                             categories = state.categories,
                             currentValues = state.currentValues,
@@ -1163,7 +1163,8 @@ fun DashboardScreen(
                     val expTotal = expSummary?.totalExpense ?: 0.0
                     val expGrowth = expSummary?.growth
                     val recSummary = state.recurringSummary
-                    val totalInflow = recSummary.totalActiveInflows
+                    val totalInflow = (state.planning?.income ?: recSummary.totalActiveSalary) +
+                        state.monthReceipts.sumOf { it.gross - it.tds }
                     val netSavings = totalInflow - expTotal
                     val savingsRate = if (totalInflow > 0) ((netSavings / totalInflow) * 100.0).coerceIn(-100.0, 100.0) else null
 

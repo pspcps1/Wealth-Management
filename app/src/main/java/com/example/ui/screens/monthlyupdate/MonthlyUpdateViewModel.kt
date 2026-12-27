@@ -30,7 +30,7 @@ data class AssetItemEntry(
     val isUpdated: Boolean = false,
     val existingNotes: String = ""
 ) {
-    val isCashAsset: Boolean get() = category.groupType == "CASH" || category.id == "bank_balance" || category.id == "cash"
+    val isCashAsset: Boolean get() = category.groupType in setOf("CASH", "BENEFIT") || category.id == "bank_balance" || category.id == "cash"
     val currentValueDouble: Double get() = MathExpressionEvaluator.evaluate(enteredValue) ?: 0.0
     val investedAmountDouble: Double get() = if (isCashAsset) {
         currentValueDouble

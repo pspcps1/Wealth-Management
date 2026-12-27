@@ -206,7 +206,7 @@ private fun SlipEditor(
     }
     Sheet("Payslip · ${person.name}", close) {
         if (original == null) {
-            Hint("Select a text-based PDF. Only confirmed figures are saved on this device.")
+            Hint("Select a text-based PDF. Saving retains the original PDF and confirmed figures on this device and in full backups.")
             OutlinedTextField(password, { password = it }, label = { Text("PDF password if required") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
             Action(if (busy) "Reading…" else "Choose PDF", !busy) { pick.launch(arrayOf("application/pdf")) }

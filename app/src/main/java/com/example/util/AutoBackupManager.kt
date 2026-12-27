@@ -60,8 +60,9 @@ object AutoBackupManager {
 
     private const val TAG = "AutoBackupManager"
     private const val PREFS_NAME = "portfolio_auto_backup_prefs"
-    private const val KEY_ENABLED = "key_auto_backup_enabled"
-    private const val KEY_CONFIGURED = "key_auto_backup_configured"
+    // Older opt-ins covered summaries only. Full files can contain original payroll documents.
+    private const val KEY_ENABLED = "full_documents_backup_enabled"
+    private const val KEY_CONFIGURED = "full_documents_backup_configured"
     private const val KEY_LAST_TIMESTAMP = "key_last_backup_timestamp"
     private const val KEY_LAST_DATE_STR = "key_last_backup_date_str"
     private const val KEY_LAST_STATUS = "key_last_backup_status"
@@ -74,7 +75,7 @@ object AutoBackupManager {
     }
 
     fun isAutoBackupEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_ENABLED, true)
+        return getPrefs(context).getBoolean(KEY_ENABLED, false)
     }
 
     fun setAutoBackupEnabled(context: Context, enabled: Boolean) {
@@ -540,7 +541,7 @@ object AutoBackupManager {
         val primaryFolder = getPrimaryBackupFolder(context)
 
         return AutoBackupState(
-            isEnabled = prefs.getBoolean(KEY_ENABLED, true),
+            isEnabled = prefs.getBoolean(KEY_ENABLED, false),
             isConfigured = prefs.getBoolean(KEY_CONFIGURED, false),
             hasPermissions = hasRequiredPermissions(context),
             lastBackupTimestamp = prefs.getLong(KEY_LAST_TIMESTAMP, 0L),

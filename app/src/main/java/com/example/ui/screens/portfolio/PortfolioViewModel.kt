@@ -269,7 +269,15 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
             val assets = repository.getAllAssetsList()
             val categories = repository.getAllCategoriesList()
             val snapshots = repository.getAllSnapshotsList()
-            if (result.success) applied(result.snapshotId)
+            if (result.success) {
+                try {
+                    val key = "Statement/${scopeOwner ?: "household"}/${result.snapshotId}/${System.currentTimeMillis()}.json"
+                    db.storeDocument(key, jsonString.byteInputStream())
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(getApplication(), "Figures imported without the source JSON", android.widget.Toast.LENGTH_LONG).show()
+                }
+                applied(result.snapshotId)
+            }
             val activeSnapId = result.snapshotId.ifEmpty { _uiState.value.selectedSnapshotId }
             _uiState.update { it.copy(selectedSnapshotId = activeSnapId) }
             refreshHoldings(activeSnapId, assets, categories, snapshots)
