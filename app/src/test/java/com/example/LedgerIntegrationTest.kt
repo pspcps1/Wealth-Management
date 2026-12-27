@@ -372,4 +372,79 @@ class LedgerIntegrationTest {
         assertTrue(repo.getValuesBySnapshotList("2026-02").isEmpty())
         assertEquals(4, repo.getAllAssetValuesList().size)
     }
+
+    @Test fun archiveIncludesAllOwnersHistoryPhotosAndOriginalDocuments() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val user = UserProfileRepository(app)
+        val fire = FireSettingsRepository(app)
+        val dao = db.portfolioDao()
+        DatabaseInitializer.seedSampleData(db, YearMonth.of(2026,3))
+        val first = repo.getAllSnapshotsList().first()
+        repo.saveSnapshot(first.copy(isReviewed = false))
+        val photo = java.io.File.createTempFile("test-avatar", ".png", app.filesDir)
+        val bytes = android.util.Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGBB4Z7kQAAAABJRU5ErkJggg==", 0)
+        photo.writeBytes(bytes)
+        val source = java.io.File.createTempFile("test-statement", ".pdf", app.filesDir)
+        source.writeBytes(ByteArray(240000) { (it % 251).toByte() })
+        val key = "Payslip/self/${first.id}"
+        db.storeDocument(app, android.net.Uri.fromFile(source), key)
+        val profile = UserProfile("Demo", profileImagePath = photo.absolutePath)
+        val settings = com.example.domain.model.FireSettings(inflationRate = 4.25)
+        val backup = CloudBackupManager.createFullBackupJson(PortfolioRepository(db, "parent"), profile, settings, app)
+        val values = repo.getAllAssetValuesList().toSet()
+        val trades = dao.tradeList()
+        val original = source.readBytes()
+        photo.delete()
+        source.delete()
+        val copy = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val target = PortfolioRepository(copy)
+            val result = CloudBackupManager.restoreFullBackupJson(target, backup, user, fire)
+            assertTrue(result.message, result.success)
+            assertEquals(3,copy.portfolioDao().investors().first().size)
+            assertEquals(values, target.getAllAssetValuesList().toSet())
+            assertEquals(8, target.getAllCreditCardStatementsList().size)
+            assertFalse(target.getAllSnapshotsList().first().isReviewed)
+            assertEquals(trades,copy.portfolioDao().tradeList())
+            assertEquals(8,copy.portfolioDao().slips().first().size)
+            assertEquals(settings,fire.fireSettings.value)
+            assertArrayEquals(bytes,java.io.File(user.userProfile.value.profileImagePath!!).readBytes())
+            val out = java.io.ByteArrayOutputStream()
+            copy.portfolioDao().document(key).forEach { out.write(android.util.Base64.decode(it.content,0)) }
+            assertArrayEquals(original,out.toByteArray())
+            target.saveAsset(AssetEntity(name="Keep",categoryId="epf"))
+            val broken = org.json.JSONObject(backup).put("sha256","invalid").toString()
+            assertFalse(CloudBackupManager.restoreFullBackupJson(target,broken,user,fire).success)
+            assertTrue(target.getAllAssetsList().any { it.name == "Keep" })
+        } finally {
+            copy.close()
+        }
+    }
+
+    @Test fun tradeEditsReconcileMonthlyEntriesWithoutRepeatingCapital() = runBlocking {
+        val id = repo.saveAsset(AssetEntity(name="Fund",categoryId="mutual_funds",investmentDate="2023-01-01"))
+        repo.saveSnapshot(MonthlySnapshotEntity("2024-01",2024,1))
+        val row = AssetMonthlyValueEntity(id,"2024-01",1300.0,1200.0,500.0)
+        repo.saveAssetValue(row)
+        val entries = listOf(InvestmentTrade(assetId=id,date="2024-01-14",amount=500.0),
+            InvestmentTrade(assetId=id,date="2024-01-21",amount=-300.0))
+        repeat(2) { repo.recordTrades(row,entries) }
+        val saved = repo.getValuesBySnapshotList("2024-01").single()
+        assertEquals(500.0,saved.contributions,.01)
+        assertEquals(300.0,saved.withdrawals,.01)
+        assertEquals(2,db.portfolioDao().tradeList().size)
+        assertTrue(runCatching { repo.recordTrades(row,listOf(entries.first().copy(date="2024-02-02"))) }.isFailure)
+        assertEquals(2,db.portfolioDao().tradeList().size)
+    }
+
+    @Test fun upgradeFromElevenKeepsPriorRecords() = runBlocking {
+        repo.saveAsset(AssetEntity(name="Existing", categoryId="epf"))
+        val sqlite = db.openHelper.writableDatabase
+        sqlite.execSQL("DROP TABLE investment_trades")
+        sqlite.execSQL("DROP TABLE documents")
+        AppDatabase.MIGRATION_11_12.migrate(sqlite)
+        assertEquals("Existing",repo.getAllAssetsList().single().name)
+        assertTrue(db.portfolioDao().tradeList().isEmpty())
+        assertTrue(db.portfolioDao().documents().first().isEmpty())
+    }
 }
