@@ -33,11 +33,12 @@ class RecurringCashFlowViewModel @JvmOverloads constructor(application: Applicat
     private val _uiState = MutableStateFlow(RecurringUiState())
     val uiState: StateFlow<RecurringUiState> = _uiState.asStateFlow()
 
+    private var selectedMonth = java.time.YearMonth.now().toString()
+
     init {
         loadData()
     }
 
-    private var selectedMonth = java.time.YearMonth.now().toString()
     fun loadData(month: String = selectedMonth) {
         selectedMonth = month
         viewModelScope.launch {
