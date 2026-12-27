@@ -77,10 +77,17 @@ fun planning(month: YearMonth, assets: List<AssetEntity>, categories: List<Categ
         InvestmentBucket(category.id, category.name, values.sumOf { it.value },
             values.sumOf { it.costFor(byId.getValue(it.assetId)) }, rules[category.id].orEmpty())
     }.sortedByDescending { it.value }
-    val pay = slips.filter { it.month == month.toString() && it.takeHome != null }.associateBy { it.ownerId }
-    val income = pay.values.sumOf { it.takeHome!! } + flows.filter {
-        it.type == "OTHER" || (it.type == "SALARY" && it.ownerId !in pay)
-    }.sumOf { it.amountDue(month.toString()) }
+    val income = recurringIncome(month.toString(), flows, slips)
     val budget = flows.filter { it.type in setOf("FIXED_EXPENSE", "RECURRING_EXPENSE") }.sumOf { it.amountDue(month.toString()) }
     return Planning(month, buckets, income, maxOf(spend, budget), netWorth, liabilities, settings)
+}
+
+/** Prefer a confirmed take-home amount to the forecast for that same taxpayer. */
+fun recurringIncome(month: String, flows: List<RecurringCashFlowEntity>, slips: List<SalarySlip>,
+                    includeOther: Boolean = true): Double {
+    val pay = slips.filter { it.month == month && it.takeHome != null }.associateBy { it.ownerId }
+    return pay.values.sumOf { it.takeHome!! } + flows.filter {
+        (includeOther && it.type in setOf("OTHER", "INFLOW", "OTHER_INFLOW")) ||
+            (it.type == "SALARY" && it.ownerId !in pay)
+    }.sumOf { it.amountDue(month) }
 }

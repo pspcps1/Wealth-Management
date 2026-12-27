@@ -105,6 +105,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
             ) { mainPair, extraPair ->
                 Triple(mainPair.first, mainPair.second, extraPair)
             }.combine(db.portfolioDao().observeReceipts()) { data, _ -> data }
+                .combine(rebalanceTargetsRepository.targets) { data, _ -> data }
                 .combine(db.portfolioDao().trades()) { data, _ -> data }
                 .combine(db.portfolioDao().slips()) { data, _ -> data }.collect { (core, ledger, extras) ->
                 val snapshots = core.a
@@ -148,6 +149,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                         categories = categories,
                         assets = assets,
                         selectedView = activeView,
+                        targetAllocations = rebalanceTargetsRepository.targets.value,
                         periodAId = pA,
                         periodBId = pB
                     )
@@ -312,7 +314,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                     snapshotId = pB,
                     range = ExpenseComparisonRange.ONE_MONTH
                 )
-                val totalMonthlyExpense = expenseBreakdowns.sumOf { it.totalAmount }
+                val totalMonthlyExpense = repository.getExpensesBySnapshotList(pB).sumOf { it.amount }
 
                 val cashbackForPeriod = allCashback.filter { item ->
                     val d = item.receivedDate?.ifBlank { item.expectedDate } ?: item.expectedDate

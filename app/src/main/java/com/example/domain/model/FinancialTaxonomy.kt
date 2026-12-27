@@ -150,6 +150,7 @@ data class PortfolioPerformanceReport(
     val unrealizedGain: Double = currentPortfolioValue - investedCapital,
     val unrealizedGainPercent: Double? = if (investedCapital > 0) ((currentPortfolioValue - investedCapital) / investedCapital) * 100.0 else null,
     val realizedGain: Double = 0.0,
+    val realizedComplete: Boolean = true,
     val dividendAndInterestIncome: Double = 0.0,
     val xirrPercent: Double? = null,
     val twrrPercent: Double? = null,

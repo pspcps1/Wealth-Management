@@ -15,6 +15,9 @@ class RebalanceTargetsRepository(context: Context) {
     private val _targets = MutableStateFlow(loadTargets())
     val targets: StateFlow<List<TargetAllocationBucket>> = _targets.asStateFlow()
 
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> _targets.value = loadTargets() }
+    init { prefs.registerOnSharedPreferenceChangeListener(listener) }
+
     private fun loadTargets(): List<TargetAllocationBucket> {
         val defaults = ReportingAnalyticsEngine.defaultTargetAllocations()
         return defaults.map { bucket ->

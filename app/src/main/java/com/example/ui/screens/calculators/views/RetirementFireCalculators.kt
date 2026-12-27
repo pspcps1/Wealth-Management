@@ -29,8 +29,8 @@ import kotlin.math.pow
 @Composable
 fun FireCalculatorView(prefillData: CalculatorAutoPrefillData) {
     val defaultAge = prefillData.currentAge.toString()
-    val defaultExpense = if (prefillData.avgMonthlyExpense > 0) prefillData.avgMonthlyExpense.toLong().toString() else "50000"
-    val defaultSavings = if (prefillData.currentNetWorth > 0) prefillData.currentNetWorth.toLong().toString() else "1000000"
+    val defaultExpense = prefillData.avgMonthlyExpense.toLong().toString()
+    val defaultSavings = (prefillData.plan?.corpus ?: prefillData.currentNetWorth).coerceAtLeast(0.0).toLong().toString()
 
     var currentAgeText by remember { mutableStateOf(defaultAge) }
     var targetRetireAgeText by remember { mutableStateOf("45") }
@@ -321,7 +321,7 @@ fun FireCalculatorView(prefillData: CalculatorAutoPrefillData) {
 @Composable
 fun RetirementPlannerCalculatorView(prefillData: CalculatorAutoPrefillData) {
     val defaultAge = prefillData.currentAge.toString()
-    val defaultExpense = if (prefillData.avgMonthlyExpense > 0) prefillData.avgMonthlyExpense.toLong().toString() else "50000"
+    val defaultExpense = prefillData.avgMonthlyExpense.toLong().toString()
 
     var currentAgeText by remember { mutableStateOf(defaultAge) }
     var retireAgeText by remember { mutableStateOf("60") }

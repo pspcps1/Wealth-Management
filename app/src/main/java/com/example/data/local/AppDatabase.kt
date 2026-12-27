@@ -197,6 +197,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
+                INSTANCE?.let { return@synchronized it }
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
@@ -205,11 +206,6 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .build()
                 INSTANCE = instance
-                
-                // Trigger initial data population asynchronously once instance is assigned
-                CoroutineScope(Dispatchers.IO).launch {
-                    DatabaseInitializer.populateInitialData(instance)
-                }
                 
                 instance
             }

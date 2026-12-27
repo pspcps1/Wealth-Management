@@ -73,6 +73,12 @@ internal data class PortableLedger(
     }
 
     private suspend fun applyTo(repo: PortfolioRepository, user: UserProfileRepository?, settings: FireSettingsRepository?): ImportResult {
+        require(values.distinctBy { it.assetId to it.snapshotId }.size == values.size)
+        require(slips.distinctBy { it.ownerId to it.month }.size == slips.size)
+        require(plans.distinctBy { it.ownerId to it.year }.size == plans.size)
+        require(people.distinctBy { it.id }.size == people.size)
+        require(categories.distinctBy { it.id }.size == categories.size)
+        require(trades.distinctBy { it.id }.size == trades.size)
         val ids = assets.map { it.id }.toSet()
         val months = snapshots.map { it.id }.toSet()
         require(ids.size == assets.size && months.size == snapshots.size)
@@ -84,6 +90,17 @@ internal data class PortableLedger(
             parts.forEachIndexed { i, p -> require(p.part == i && Base64.decode(p.content, Base64.NO_WRAP).isNotEmpty()) }
         }
         val ctx = user?.context
+        // Keep a private recovery point even if the user picked the wrong full archive.
+        if (ctx != null) {
+            val before = export(repo, user.userProfile.value, settings?.fireSettings?.value, ctx)
+            val folder = File(ctx.filesDir, AutoBackupManager.FOLDER_NAME)
+            check(folder.isDirectory || folder.mkdirs()) { "Cannot save recovery backup" }
+            val temporary = File.createTempFile("recovery", ".tmp", folder)
+            temporary.writeText(before)
+            check(temporary.renameTo(File(folder, "before_restore_${System.currentTimeMillis()}.json"))) {
+                "Recovery backup could not be saved. Restore stopped."
+            }
+        }
         val image = if (ctx != null && avatar != null) {
             val bytes = Base64.decode(avatar, Base64.NO_WRAP)
             File.createTempFile("profile_avatar_", ".jpg", ctx.filesDir).apply { writeBytes(bytes) }
@@ -133,7 +150,7 @@ internal data class PortableLedger(
 suspend fun AppDatabase.storeDocument(context: Context, uri: android.net.Uri, key: String) = withContext(Dispatchers.IO) {
     val dao = portfolioDao()
     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-        PortfolioRepository(this@storePdf).transaction {
+        PortfolioRepository(this@storeDocument).transaction {
             dao.removeDocument(key)
             val buffer = ByteArray(96 * 1024)
             var part = 0

@@ -470,6 +470,7 @@ class CreditCardsViewModel @JvmOverloads constructor(application: Application, p
     fun deleteStatement(statement: CreditCardStatementEntity) {
         viewModelScope.launch {
             cardRepository.deleteStatement(statement)
+            db.portfolioDao().removeDocument("Card/${statement.cardId}/${statement.statementDate}")
             _uiState.update { it.copy(messageToast = "Statement deleted successfully") }
         }
     }

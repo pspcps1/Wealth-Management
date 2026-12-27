@@ -53,7 +53,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             repository.ensureDefaults()
-            refreshAutoBackupState()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { refreshAutoBackupState() }
             profileRepository.userProfile.collect { profile ->
                 _uiState.update { it.copy(userProfile = profile) }
             }
@@ -238,7 +238,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun restoreFullBackup(jsonString: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _uiState.update { it.copy(isOperating = true) }
             val result = com.example.util.CloudBackupManager.restoreFullBackupJson(
                 repository = repository,

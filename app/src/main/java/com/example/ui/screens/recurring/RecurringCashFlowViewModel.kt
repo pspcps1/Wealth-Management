@@ -37,14 +37,16 @@ class RecurringCashFlowViewModel @JvmOverloads constructor(application: Applicat
         loadData()
     }
 
-    fun loadData() {
+    private var selectedMonth = java.time.YearMonth.now().toString()
+    fun loadData(month: String = selectedMonth) {
+        selectedMonth = month
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repository.ensureDefaults()
             val categories = repository.getAllCategoriesList()
             val assets = repository.getAllAssetsList()
             val flows = repository.getAllRecurringCashFlowsList()
-            val summary = repository.calculateRecurringSummary()
+            val summary = repository.calculateRecurringSummary(month)
 
             _uiState.update {
                 it.copy(

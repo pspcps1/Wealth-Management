@@ -80,7 +80,7 @@ fun GoalsFireReportSectionContent(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "FIRE Progress: ${String.format(Locale.US, "%.1f%%", ff.fireProgressPercent)} • Funding Gap: ${FinancialPrivacyManager.formatInrCompact(gf.fireFundingGap, isPrivacyMasked)} • Est. Years to FIRE: ${String.format(Locale.US, "%.1f", ff.yearsToFire)} yrs",
+                        text = if (!ff.reachable) "FIRE target beyond 60 years at current savings" else "FIRE Progress: ${String.format(Locale.US, "%.1f%%", ff.fireProgressPercent)} • Funding Gap: ${FinancialPrivacyManager.formatInrCompact(gf.fireFundingGap, isPrivacyMasked)} • Est. Years to FIRE: ${String.format(Locale.US, "%.1f", ff.yearsToFire)} yrs",
                         style = MaterialTheme.typography.bodySmall,
                         color = Slate300,
                         fontSize = 11.sp
@@ -104,7 +104,7 @@ fun GoalsFireReportSectionContent(
                                     Text(sc.successProbabilityLabel, style = MaterialTheme.typography.labelSmall, color = Teal400, fontSize = 10.sp)
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text("FIRE in ${String.format(Locale.US, "%.1f", sc.yearsToFire)}y (${sc.projectedFireYear})", style = MaterialTheme.typography.labelMedium, color = Emerald400, fontWeight = FontWeight.Bold)
+                                    Text(if (sc.projectedFireYear == 0) "Beyond 60 years" else "FIRE in ${String.format(Locale.US, "%.1f", sc.yearsToFire)}y (${sc.projectedFireYear})", style = MaterialTheme.typography.labelMedium, color = Emerald400, fontWeight = FontWeight.Bold)
                                     Text("10Y: ${FinancialPrivacyManager.formatInrCompact(sc.projectedCorpus10Yrs, isPrivacyMasked)}", style = MaterialTheme.typography.labelSmall, color = Slate300, fontSize = 10.sp)
                                 }
                             }
@@ -127,7 +127,7 @@ fun GoalsFireReportSectionContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Goal-Based Buckets & Required Contributions",
+                        text = "Goals · SIP needed over five years",
                         style = MaterialTheme.typography.titleSmall,
                         color = Slate900,
                         fontWeight = FontWeight.Bold

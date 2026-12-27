@@ -188,6 +188,9 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
             Line("Starting corpus", money(plan.corpus))
             Line("Net pay + other inflows", money(plan.income))
             Line("Next contribution", money(settings.monthlyInvestment))
+            Line("Monthly income less spending", money(plan.income - settings.monthlyExpenses))
+            if (settings.monthlyInvestment > plan.income - settings.monthlyExpenses)
+                Note("Planned contributions exceed the recorded surplus. Check payroll deductions and other funding before relying on the timeline.")
             Note("Expenses use the higher of recorded spending and recurring bills, then saved settings if both are missing. Only scheduled savings grow the portfolio. Liabilities reduce the starting corpus once.")
             Amount("Monthly expenses (₹)", expenses) { expenses = it }
             Amount("Expected annual return (%)", rate) { rate = it }

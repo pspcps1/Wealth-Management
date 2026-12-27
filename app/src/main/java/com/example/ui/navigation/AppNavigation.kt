@@ -135,6 +135,33 @@ fun MainAppContainer() {
         return
     }
 
+    // Open and migrate Room before constructing screen view models and observers.
+    var attempt by remember { mutableStateOf(0) }
+    var ready by remember(attempt) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(attempt) {
+        ready = try {
+            withContext(Dispatchers.IO) {
+                PortfolioRepository(AppDatabase.getInstance(context)).ensureDefaults()
+            }
+            true
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) { false }
+    }
+    if (ready != true) {
+        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (ready == false) {
+                Text("Couldn’t open your saved portfolio. Check device storage and try again.")
+                TextButton({ attempt++ }) { Text("Retry") }
+            } else {
+                androidx.compose.material3.CircularProgressIndicator()
+                Text("Loading your portfolio…", Modifier.padding(top = 16.dp))
+            }
+        }
+        return
+    }
+
     val settings: SettingsViewModel = viewModel()
     val demo by settings.demo.collectAsStateWithLifecycle()
     val screenOwner = demo ?: checkNotNull(LocalViewModelStoreOwner.current)
@@ -240,7 +267,8 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
     }
     LaunchedEffect(currentRoute, month, owner) {
         when (currentRoute) {
-            Screen.RecurringFlows.route -> recurringViewModel.loadData()
+            Screen.RecurringFlows.route -> recurringViewModel.loadData(month.toString())
+            Screen.MonthlyUpdate.route -> monthlyUpdateViewModel.selectSnapshot(month.toString())
             Screen.Expenses.route -> expensesViewModel.selectSnapshot(month.toString())
             Screen.Dashboard.route, Screen.Calculators.route -> dashboardViewModel.selectSnapshot(month.toString())
             Screen.Reports.route -> reportsViewModel.setPeriodB(month.toString())

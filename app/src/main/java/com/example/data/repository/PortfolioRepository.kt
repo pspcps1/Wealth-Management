@@ -11,6 +11,8 @@ import com.example.domain.finance.valuationHistory
 import com.example.domain.finance.Capital
 import com.example.domain.finance.capital
 import com.example.domain.finance.amountDue
+import com.example.domain.finance.recurringIncome
+import kotlinx.coroutines.flow.first
 import java.time.YearMonth
 import com.example.domain.model.*
 import kotlinx.coroutines.flow.Flow
@@ -111,6 +113,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
         for (flow in linkedFlows) {
             portfolioDao.deleteRecurringCashFlow(flow)
         }
+        portfolioDao.clearAssetTrades(asset.id)
         portfolioDao.deleteReceipts(asset.id)
         portfolioDao.deleteValuesByAsset(asset.id)
         portfolioDao.deleteAsset(asset)
@@ -309,6 +312,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
     }
 
     suspend fun deleteAssetMonthlyValue(assetId: Long, snapshotId: String) {
+        portfolioDao.removeTrades(assetId, snapshotId)
         portfolioDao.deleteAssetMonthlyValue(assetId, snapshotId)
     }
 
@@ -318,6 +322,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
     suspend fun getSnapshotById(id: String): MonthlySnapshotEntity? = portfolioDao.getSnapshotById(id)
     suspend fun saveSnapshot(snapshot: MonthlySnapshotEntity) = portfolioDao.insertSnapshot(snapshot)
     suspend fun deleteSnapshot(snapshot: MonthlySnapshotEntity) {
+        portfolioDao.clearMonthTrades(snapshot.id)
         portfolioDao.deleteSnapshot(snapshot)
         portfolioDao.deleteValuesBySnapshot(snapshot.id)
         expenseDao.deleteExpensesBySnapshot(snapshot.id)
@@ -382,11 +387,13 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
         return true
     }
 
+    private suspend fun slips() = portfolioDao.slips().first().filter { ownerId == null || it.ownerId == ownerId }
+
     // Calculate recurring cash flow summary for a given month or overall
     suspend fun calculateRecurringSummary(monthId: String? = null): RecurringCashFlowSummary {
         val allFlows = getAllRecurringCashFlowsList()
         val activeFlows = if (monthId != null) {
-            allFlows.filter { isFlowActiveInMonth(it, monthId) }
+            allFlows.filter { isFlowActiveInMonth(it, monthId) }.map { it.copy(monthlyAmount = it.amountDue(monthId)) }
         } else {
             allFlows.filter { it.isActive }
         }
@@ -399,10 +406,10 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
             .filter { it.status == "ACTIVE" }.flatMap { IncomeSchedule.payouts(it, period) }
         val manual = activeFlows.filterNot { period != null && it.notes.startsWith("Auto-synced") }
         val totalInterestPayout = scheduled.sumOf { it.net } + manual.filter { it.type == "INTEREST_PAYOUT" }
-            .sumOf { if (monthId != null) it.amountDue(monthId) else it.monthlyAmount }
+            .sumOf { it.monthlyAmount }
         val totalPrincipalPayout = scheduled.sumOf { it.principal } + manual.filter { it.type == "PRINCIPAL_PAYOUT" }
-            .sumOf { if (monthId != null) it.amountDue(monthId) else it.monthlyAmount }
-        val totalSalary = activeFlows.filter { it.type == "SALARY" }.sumOf { it.monthlyAmount }
+            .sumOf { it.monthlyAmount }
+        val totalSalary = if (monthId != null) recurringIncome(monthId, allFlows, slips(), false) else activeFlows.filter { it.type == "SALARY" }.sumOf { it.monthlyAmount }
         val totalMealCoupon = activeFlows.filter { it.type == "MEAL_COUPON" }.sumOf { it.monthlyAmount }
         val totalOther = activeFlows.filter { it.type == "OTHER" }.sumOf { it.monthlyAmount }
 
@@ -599,9 +606,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
         val investmentReturn = InvestmentReturnMetric(totalInvestmentCost, totalInvestmentCurrent)
 
         // Calculate Net Monthly Savings (Salary/Inflow - Expenses for this month)
-        val activeSalary = allSips.filter { flow ->
-            flow.isActive && isFlowActiveInMonth(flow, snapshotId) && flow.type == "SALARY"
-        }.sumOf { it.monthlyAmount }
+        val activeSalary = recurringIncome(snapshotId, allSips, slips())
         val monthExpenses = getExpensesBySnapshotList(snapshotId).sumOf { it.amount }
         val netMonthlySavings = activeSalary - monthExpenses
 
@@ -758,11 +763,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
 
         val totalPortfolioNetWorth = allValues.sumOf { it.value }
 
-        val activeFlows = allFlows.filter {
-            it.isActive && it.startMonth <= snapshotId && (it.endMonth == null || it.endMonth >= snapshotId)
-        }
-        val monthlyInflows = activeFlows.filter { it.type == "SALARY" || it.type == "MEAL_COUPON" || it.type == "INFLOW" || it.type == "OTHER_INFLOW" }
-            .sumOf { it.monthlyAmount }
+        val monthlyInflows = recurringIncome(snapshotId, allFlows, slips())
 
         val currentMonthExpenses = allExpenses.filter { it.snapshotId == snapshotId }
         val currentTotal = currentMonthExpenses.sumOf { it.amount }

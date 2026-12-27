@@ -134,6 +134,7 @@ object ReportingAnalyticsEngine {
             assets = investments,
             currentValues = currentValues,
             historicalPoints = historicalPoints,
+            priorCosts = balances[period.minusMonths(1).toString()].orEmpty().associate { it.assetId to it.investedAmount },
             portfolioXirrPercent = XirrEngine.calculateAggregatedXirr(datedFlows, asOfDate),
             inflationRatePercent = fireSettings.inflationRate
         )
@@ -171,7 +172,7 @@ object ReportingAnalyticsEngine {
             totalActiveRdAmount = activeRecFlows.filter { it.type == "RD" }.sumOf { it.monthlyAmount },
             totalActiveInterestPayout = payouts.sumOf { it.net } + activeRecFlows.filter { it.type == "INTEREST_PAYOUT" }.sumOf { it.monthlyAmount },
             totalActivePrincipalPayout = payouts.sumOf { it.principal } + activeRecFlows.filter { it.type == "PRINCIPAL_PAYOUT" }.sumOf { it.monthlyAmount },
-            totalActiveSalary = activeRecFlows.filter { it.type == "SALARY" }.sumOf { it.monthlyAmount },
+            totalActiveSalary = com.example.domain.finance.recurringIncome(period.toString(), recurringFlows, salarySlips, false),
             totalActiveMealCoupon = activeRecFlows.filter { it.type == "MEAL_COUPON" }.sumOf { it.monthlyAmount },
             totalActiveOtherInflows = activeRecFlows.filter { it.type == "OTHER" }.sumOf { it.monthlyAmount },
             items = recurringFlows
@@ -290,7 +291,7 @@ object ReportingAnalyticsEngine {
             currentValues = currentValues,
             fireSettings = plan.resolved,
             trueNetWorth = plan.corpus,
-            essentialMonthlyExpense = waterfall.essentialLivingExpenses.takeIf { it > 0.0 } ?: fireSettings.monthlyExpenses
+            essentialMonthlyExpense = plan.resolved.monthlyExpenses
         )
 
         // 7. PROTECTION ENGINE
@@ -720,28 +721,28 @@ object ReportingAnalyticsEngine {
             monthlyExpenseBaseline = essentialMonthlyExpense
         )
 
-        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
-        val monthlyReturnRate = (fireSettings.expectedReturnRate / 100.0) / 12.0
-
+        val monthlyFactor = Math.pow(1 + fireSettings.expectedReturnRate / 100, 1.0 / 12)
         val goalItems = rawBuckets.map { bucket ->
             val gap = (bucket.targetAmount - bucket.currentAllocatedValue).coerceAtLeast(0.0)
-            // Estimate required monthly contribution to close gap in 5 years (60 months)
-            val horizonMonths = 60
-            val reqMonthly = if (gap <= 0.0) {
-                0.0
-            } else {
-                gap / horizonMonths
-            }
-            // Estimate years to complete with 12% compounding on current allocated + 10% of current SIP
+            val ids = assets.filter { asset ->
+                GoalTagHelper.resolveGoalForAsset(asset, categories.find { it.id == asset.categoryId }).id == bucket.goal.id
+            }.map { it.id }.toSet()
+            val relevant = plan.buckets.flatMap { it.rules }.filter { it.assetId in ids }
+            val factor = Math.pow(monthlyFactor, 60.0)
+            val annuity = if (monthlyFactor == 1.0) 60.0 else (factor - 1) / (monthlyFactor - 1)
+            val reqMonthly = ((bucket.targetAmount - bucket.currentAllocatedValue * factor) / annuity).coerceAtLeast(0.0)
             var simVal = bucket.currentAllocatedValue
-            val estGoalSip = (fireSettings.monthlyInvestment * 0.20).coerceAtLeast(5000.0)
             var m = 0
             while (simVal < bucket.targetAmount && m < 360) {
-                simVal = simVal * (1.0 + monthlyReturnRate) + estGoalSip
                 m++
+                simVal = simVal * monthlyFactor + relevant.sumOf { it.amountDue(plan.month.plusMonths(m.toLong()).toString()) }
             }
             val yrs = m / 12.0
-            val compLabel = if (gap <= 0.0) "Achieved 🎉" else "Yr ${currentYear + (m / 12)} (~${String.format(Locale.US, "%.1f", yrs)}y)"
+            val compLabel = when {
+                gap <= 0 -> "Achieved"
+                simVal < bucket.targetAmount -> "Beyond 30 years"
+                else -> "Yr ${plan.month.plusMonths(m.toLong()).year} (~${String.format(Locale.US, "%.1f", yrs)}y)"
+            }
             GoalPlanningDetailItem(
                 bucket = bucket,
                 fundingGap = gap,

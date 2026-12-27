@@ -386,10 +386,10 @@ fun ReportsScreen(
                                 onToggleDebtBurn = { viewModel.toggleDebtInRunwayBurn(it) },
                                 isPrivacyMasked = isPrivacyMasked
                             )
-                            ReportCategoryTab.GOALS_FIRE -> GoalsFireReportSectionContent(
-                                pack = pack,
-                                isPrivacyMasked = isPrivacyMasked
-                            )
+                            ReportCategoryTab.GOALS_FIRE -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                pack.plan?.let { FireScenario(it) }
+                                GoalsFireReportSectionContent(pack = pack, isPrivacyMasked = isPrivacyMasked)
+                            }
                             ReportCategoryTab.PROTECTION -> ProtectionReportSectionContent(
                                 pack = pack,
                                 isPrivacyMasked = isPrivacyMasked

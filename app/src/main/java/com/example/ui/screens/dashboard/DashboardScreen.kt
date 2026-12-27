@@ -1581,7 +1581,8 @@ fun DashboardScreen(
     // FIRE Assumptions & Forecast Editor Dialog
     if (showFireSettingsDialog) {
         EditFireSettingsDialog(
-            currentSettings = state.planning?.resolved ?: state.fireSettings,
+            currentSettings = state.fireSettings,
+            connected = state.planning,
             onDismiss = { showFireSettingsDialog = false },
             onSave = { updatedSettings ->
                 viewModel.updateFireSettings(updatedSettings)

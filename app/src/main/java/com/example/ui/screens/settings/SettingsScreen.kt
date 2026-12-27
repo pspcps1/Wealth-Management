@@ -1048,7 +1048,7 @@ fun SettingsScreen(
 
                 // Backup Export & Drive Sync Dialog
                 if (showBackupExportDialog) {
-                    val clipboardManager = LocalClipboardManager.current
+
 
                     AlertDialog(
                         onDismissRequest = { showBackupExportDialog = false },
