@@ -10,6 +10,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,21 @@ fun SettingsScreen(
         } else {
             Toast.makeText(context, "Permissions updated. Backups will run with available storage.", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    var showBrowseBackupsDialog by remember { mutableStateOf(false) }
+    fun browseBackups() {
+        viewModel.refreshAutoBackupState()
+        showBrowseBackupsDialog = true
+    }
+    if (showBrowseBackupsDialog) {
+        BrowseBackupFilesDialog(
+            backupFiles = state.backupFiles,
+            loading = state.loadingBackups,
+            onDismiss = { showBrowseBackupsDialog = false },
+            onRestoreFile = viewModel::restoreFromBackupFile,
+            onShareFile = { AutoBackupManager.shareBackupFile(context, it) }
+        )
     }
 
     var showClearConfirmation by remember { mutableStateOf(false) }
@@ -625,10 +642,9 @@ fun SettingsScreen(
 
             // Daily Auto-Backup (portfolioBackup Folder) Card
             item {
-                var showBrowseBackupsDialog by remember { mutableStateOf(false) }
                 val context = LocalContext.current
                 val autoBackup = state.autoBackupState
-                val isEnabled = autoBackup?.isEnabled ?: true
+                val isEnabled = autoBackup?.isEnabled ?: false
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -701,7 +717,7 @@ fun SettingsScreen(
                         }
 
                         Text(
-                            text = "When enabled, the first launch each day saves an unencrypted JSON file, including payslips and original documents, to available storage. Files may appear in shared Documents/portfolioBackup.",
+                            text = "When enabled, the first launch each day saves an unencrypted JSON file, including payslips and original documents, to available storage. Files may appear in shared Documents/portfolioBackup. Successful backups keep the last 15 days of daily files. Manual exports and recovery copies are kept separately.",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = HighDensityTextSecondary,
                             lineHeight = 16.sp
@@ -838,10 +854,7 @@ fun SettingsScreen(
                             }
 
                             OutlinedButton(
-                                onClick = {
-                                    viewModel.refreshAutoBackupState()
-                                    showBrowseBackupsDialog = true
-                                },
+                                onClick = { browseBackups() },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("btn_browse_portfolio_backups"),
@@ -856,19 +869,6 @@ fun SettingsScreen(
                             }
                         }
                     }
-                }
-
-                if (showBrowseBackupsDialog) {
-                    BrowseBackupFilesDialog(
-                        backupFiles = state.backupFiles,
-                        onDismiss = { showBrowseBackupsDialog = false },
-                        onRestoreFile = { file ->
-                            viewModel.restoreFromBackupFile(file)
-                        },
-                        onShareFile = { file ->
-                            com.example.util.AutoBackupManager.shareBackupFile(context, file)
-                        }
-                    )
                 }
             }
 
@@ -1126,14 +1126,20 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = "Restore multi-month snapshots, asset valuations, recurring flows, expenses, and profile from Google Drive or a backup file.",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                    color = HighDensityTextSecondary
-                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupRestoreDialog = false
+                                        browseBackups()
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("btn_restore_device_backups"),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("Device backups · Newest first", fontSize = 12.sp)
+                                }
 
                                 Button(
                                     onClick = {
@@ -1145,7 +1151,7 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Pick File (.json) from Google Drive / Files", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Choose JSON from Drive or Files", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
 
                                 Row(

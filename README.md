@@ -33,6 +33,10 @@ Use **More → Settings → Export Backup** and save the JSON to a private locat
 
 **These archives are unencrypted.** Anyone with the file can read the finances and extract saved documents. Daily backups may be stored in shared Documents/portfolioBackup. Daily backups require a fresh opt-in after upgrading because the files now contain originals. Enable them in Settings only if that location is suitable. Device locks, biometric credentials, PDF passwords, app permissions and installed AI models stay off the archive. Keep statement passwords separately.
 
+Open **Settings → Restore Backup → Device backups** or **Browse Backups** for the same newest-first list. Dated backups use the date in their filename even when copied to another phone. Other files use their source modification time. Android controls sorting inside the separate Drive and Files picker.
+
+Daily backup and **Backup Now** keep 15 calendar days of dated backups, including today. Each successful save removes older daily files in that location where Android grants access. Cleanup skips manual exports, Downloads, the latest copy and private pre-restore recovery files. Opening the list never deletes backups.
+
 Use **Settings → Restore Backup** to pick the full JSON file. Confirm only when you intend to replace the whole household. The app verifies the checksum, validates record links, saves a private recovery file in Browse Backups and replaces the ledger in a Room transaction. It then restores profile and planning preferences. A checksum detects accidental damage but cannot prove who supplied a file. Use only trusted files. Older JSON backups and monthly snapshot imports follow the legacy merge path.
 
 Saved payslip PDFs, card statement PDFs and brokerage spreadsheets can be retrieved from **Settings → Saved documents**. Historical uploads whose originals were discarded by earlier versions cannot be rebuilt. Monthly snapshot JSON imports also retain the submitted JSON. Pasted spreadsheet rows are stored as records. Full JSON generation and import currently require enough memory for the archive and embedded files.
