@@ -1,6 +1,10 @@
 package com.example
 
-import android.content.ContentUris
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.content.Context
 import android.provider.MediaStore
 import androidx.room.Room
@@ -14,9 +18,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
+import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
-import org.robolectric.fakes.RoboCursor
+import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -61,21 +65,33 @@ class BackupHistoryTest {
         assertTrue(copied.exists())
     }
 
+    class BackupProvider : ContentProvider() {
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = "application/json"
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+                           args: Array<out String>?, order: String?) =
+            MatrixCursor(arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE)).apply {
+                addRow(arrayOf<Any>(1L, "newer.json", 1700000000L, 2L))
+                addRow(arrayOf<Any>(2L, "older.json", 1600000000L, 2L))
+            }
+
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val file = File(requireNotNull(context).cacheDir, "source-${uri.lastPathSegment}")
+            file.writeText("{}")
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+    }
+
     @Test fun publicBackupsSortByMediaStoreTimeEvenWhenCopiedToCacheInReverseOrder() {
-        val resolver = shadowOf(context.contentResolver)
-        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        Robolectric.setupContentProvider(BackupProvider::class.java, MediaStore.AUTHORITY)
         val recent = "newer.json"
         val old = "older.json"
-        resolver.setCursor(collection, RoboCursor().apply {
-            setColumnNames(listOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-                MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE))
-            setResults(arrayOf(arrayOf<Any>(1L, recent, 1700000000L, 2L), arrayOf<Any>(2L, old, 1600000000L, 2L)))
-        })
-        for (id in 1L..2L) {
-            resolver.registerInputStream(ContentUris.withAppendedId(collection, id), "{}".byteInputStream())
-        }
         val listed = AutoBackupManager.getBackupFiles(context).filter { it.fileName in listOf(old, recent) }
-        assertEquals(listOf(recent, old), listed.map { it.fileName })
+        assertEquals(ShadowLog.getLogsForTag("AutoBackupManager").toString(), listOf(recent, old), listed.map { it.fileName })
         assertEquals(listOf(1700000000000L, 1600000000000L), listed.map { it.timestamp })
     }
 
