@@ -1,6 +1,7 @@
 package com.example.ui.screens.creditcards
 
 import android.app.Application
+import com.example.util.storePdf
 import com.example.data.local.AppDatabase
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -220,6 +221,7 @@ class CreditCardsViewModel @JvmOverloads constructor(application: Application, p
     }
 
     fun closeUploadStatement() {
+        sourcePdf = null
         _uiState.update {
             it.copy(
                 isUploadStatementOpen = false,
@@ -244,7 +246,9 @@ class CreditCardsViewModel @JvmOverloads constructor(application: Application, p
         _uiState.update { it.copy(rememberPasswordForBank = remember) }
     }
 
+    private var sourcePdf: Uri? = null
     fun handleStatementFileSelected(uri: Uri) {
+        sourcePdf = uri
         val currentPwd = _uiState.value.uploadPasswordInput
         val currentCard = _uiState.value.uploadingCard
         _uiState.update { it.copy(isParsingStatement = true) }
@@ -377,6 +381,14 @@ class CreditCardsViewModel @JvmOverloads constructor(application: Application, p
                 isPaid = totalDue <= 0.0
             )
             cardRepository.saveStatement(stmt, updateCardInfo = true)
+            sourcePdf?.let { uri ->
+                try {
+                    db.storePdf(getApplication(), uri, "Card/${stmt.cardId}/${stmt.statementDate}")
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(getApplication(), "Statement saved without PDF", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+            sourcePdf = null
 
             // 4. Auto-sync Statement Cashback to CashbackRefundRepository (de-duplicated by referenceNumber)
             if (cashbackEarned > 0.0) {

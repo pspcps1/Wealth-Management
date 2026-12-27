@@ -21,7 +21,7 @@ import java.util.Locale
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 
-class PortfolioRepository(private val db: AppDatabase, private val ownerId: String? = null) {
+class PortfolioRepository(internal val db: AppDatabase, private val ownerId: String? = null) {
 
     internal val portfolioDao = db.portfolioDao()
     internal suspend fun <T> transaction(block: suspend () -> T) = db.withTransaction(block)

@@ -556,6 +556,8 @@ object DatabaseInitializer {
     }
 
     suspend fun clearAllUserData(db: AppDatabase) {
+        db.portfolioDao().clearTrades()
+        db.portfolioDao().clearDocuments()
         db.portfolioDao().clearInvestors()
         db.portfolioDao().clearSlips()
         db.portfolioDao().clearPlans()

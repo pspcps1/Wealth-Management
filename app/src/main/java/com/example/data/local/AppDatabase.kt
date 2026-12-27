@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [
+        InvestmentTrade::class, DocumentPart::class,
         CategoryEntity::class,
         IncomeReceipt::class,
         Investor::class,
@@ -36,7 +37,7 @@ import kotlinx.coroutines.launch
         CreditCardStatementEntity::class,
         CashbackRefundEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -176,6 +177,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE investment_trades (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, assetId INTEGER NOT NULL, date TEXT NOT NULL, amount REAL NOT NULL)")
+                db.execSQL("CREATE TABLE documents (record TEXT NOT NULL, part INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY(record, part))")
+            }
+        }
+
         internal val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 listOf("expenses", "loans", "credit_cards", "insurance_policies", "cashback_refunds",
@@ -194,8 +202,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "wealth_portfolio_tracker.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
-                    .fallbackToDestructiveMigrationOnDowngrade()
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .build()
                 INSTANCE = instance
                 

@@ -1,6 +1,7 @@
 package com.example.ui.screens.home
 
 import android.app.Application
+import com.example.util.storePdf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
@@ -63,8 +64,15 @@ class WealthViewModel @JvmOverloads constructor(application: Application,
     fun assign(asset: AssetEntity, person: Investor) = viewModelScope.launch {
         dao.assign(asset.id, person.id)
     }
-    fun save(slip: SalarySlip) = viewModelScope.launch { dao.saveSlip(slip) }
-    fun delete(slip: SalarySlip) = viewModelScope.launch { dao.deleteSlip(slip) }
+    fun save(slip: SalarySlip, uri: android.net.Uri? = null) = viewModelScope.launch {
+        dao.saveSlip(slip)
+        if (uri != null) try {
+            db.storePdf(getApplication(), uri, "Payslip/${slip.ownerId}/${slip.month}")
+        } catch (e: java.lang.Exception) {
+            android.widget.Toast.makeText(getApplication(), "Figures saved. Could not attach PDF.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    fun delete(slip: SalarySlip) = viewModelScope.launch { dao.deleteSlip(slip); dao.removeDocument("Payslip/${slip.ownerId}/${slip.month}") }
     fun save(plan: TaxPlan) = viewModelScope.launch { dao.savePlan(plan) }
     fun save(receipt: IncomeReceipt) = viewModelScope.launch { dao.saveReceipt(receipt) }
     fun delete(receipt: IncomeReceipt) = viewModelScope.launch { dao.deleteReceipt(receipt) }

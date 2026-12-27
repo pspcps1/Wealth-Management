@@ -58,12 +58,14 @@ data class UserProfile(
         }
 }
 
-class UserProfileRepository(private val context: Context) {
+class UserProfileRepository(internal val context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("user_profile_prefs", Context.MODE_PRIVATE)
 
     private val _userProfile = MutableStateFlow(loadProfile())
     val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
+
+    internal fun reload() { _userProfile.value = loadProfile() }
 
     private fun loadProfile(): UserProfile {
         val name = prefs.getString("profile_name", "Me") ?: "Me"

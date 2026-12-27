@@ -210,12 +210,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     suspend fun getFullBackupJson(): String {
-        val currentProfile = _uiState.value.userProfile
-        val fireSettings = fireSettingsRepo.fireSettings.value
+        val currentProfile = UserProfileRepository(getApplication()).userProfile.value
+        val fireSettings = com.example.data.repository.FireSettingsRepository(getApplication()).fireSettings.value
         return com.example.util.CloudBackupManager.createFullBackupJson(
             repository = repository,
             userProfile = currentProfile,
-            fireSettings = fireSettings
+            fireSettings = fireSettings, context = getApplication()
         )
     }
 

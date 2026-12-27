@@ -296,3 +296,16 @@ data class TaxPlan(
     val otherTaxPaid: Double = 0.0,
     val age: Int = 0
 )
+
+// Positive cash buys units, negative cash redeems them. Monthly totals are reconciled at entry.
+@Entity(tableName = "investment_trades")
+data class InvestmentTrade(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val assetId: Long,
+    val date: String,
+    val amount: Double
+)
+
+// Bounded pieces keep each row below Android's cursor window size.
+@Entity(tableName = "documents", primaryKeys = ["record", "part"])
+data class DocumentPart(val record: String, val part: Int, val content: String)

@@ -358,7 +358,7 @@ object AutoBackupManager {
             val profile = profileRepository?.userProfile?.value
             val fireRepo = fireSettingsRepository ?: FireSettingsRepository(context)
             val fireSettings = fireRepo.fireSettings.value
-            val backupJson = CloudBackupManager.createFullBackupJson(repository, profile, fireSettings)
+            val backupJson = CloudBackupManager.createFullBackupJson(repository, profile ?: UserProfileRepository(context).userProfile.value, fireSettings, context)
             val dailyFileName = "portfolio_backup_$todayStr.json"
             val latestFileName = "portfolio_backup_latest.json"
 
