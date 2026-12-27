@@ -65,6 +65,9 @@ class UserProfileRepository(internal val context: Context) {
     private val _userProfile = MutableStateFlow(loadProfile())
     val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
 
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> reload() }
+    init { prefs.registerOnSharedPreferenceChangeListener(listener) }
+
     internal fun reload() { _userProfile.value = loadProfile() }
 
     private fun loadProfile(): UserProfile {

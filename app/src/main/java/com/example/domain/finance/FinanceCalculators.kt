@@ -399,7 +399,7 @@ object FinanceCalculators {
                 return XirrResult(round2(((low + high) / 2.0) * 100.0), true, "Estimated XIRR.")
             }
 
-            return XirrResult(round2(rate * 100.0), true, "Converged with XIRR = ${round2(rate * 100.0)}%")
+            return XirrResult(0.0, false, "No reliable XIRR found for these cash flows.")
         } catch (e: Exception) {
             return XirrResult(0.0, false, "Calculation error: ${e.message}")
         }
@@ -818,13 +818,7 @@ object FinanceCalculators {
         )
     }
 
-    private fun parseDate(dateStr: String): LocalDate {
-        return try {
-            LocalDate.parse(dateStr.take(10))
-        } catch (e: Exception) {
-            LocalDate.now()
-        }
-    }
+    private fun parseDate(dateStr: String): LocalDate = LocalDate.parse(dateStr)
 
     private fun round2(value: Double): Double {
         if (value.isNaN() || value.isInfinite()) return 0.0

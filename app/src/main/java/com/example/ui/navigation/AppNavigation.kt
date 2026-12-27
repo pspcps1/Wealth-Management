@@ -39,6 +39,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.screens.categories.CategoriesScreen
 import com.example.ui.screens.categories.CategoriesViewModel
 import com.example.ui.screens.calculators.CalculatorsScreen
+import com.example.ui.screens.calculators.prefill
 import com.example.ui.screens.dashboard.DashboardScreen
 import com.example.ui.screens.dashboard.DashboardViewModel
 import com.example.ui.screens.expenses.ExpensesScreen
@@ -79,6 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed class Screen(val route: String, val title: String, val selectedIcon: ImageVector, val unselectedIcon: ImageVector) {
+    object Tax : Screen("tax", "Tax Planner", Icons.Filled.Calculate, Icons.Outlined.Calculate)
     object Review : Screen("review", "Review", Icons.Filled.Insights, Icons.Outlined.Insights)
     object Dashboard : Screen("dashboard", "Dashboard", Icons.Filled.Dashboard, Icons.Outlined.Dashboard)
     object Portfolio : Screen("portfolio", "Holdings", Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet)
@@ -105,6 +107,7 @@ val primaryBottomNavScreens = listOf(
     Screen.MonthlyUpdate,
     Screen.Expenses,
     Screen.Reports,
+    Screen.Tax,
     Screen.CreditCards,
     Screen.CashbackRefund,
     Screen.MoneyLent,
@@ -239,7 +242,7 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
         when (currentRoute) {
             Screen.RecurringFlows.route -> recurringViewModel.loadData()
             Screen.Expenses.route -> expensesViewModel.selectSnapshot(month.toString())
-            Screen.Dashboard.route -> dashboardViewModel.selectSnapshot(month.toString())
+            Screen.Dashboard.route, Screen.Calculators.route -> dashboardViewModel.selectSnapshot(month.toString())
             Screen.Reports.route -> reportsViewModel.setPeriodB(month.toString())
         }
     }
@@ -330,6 +333,8 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
+                                        if (screen == Screen.Tax) wealth.reviewTab.value = 3
+                                        if (screen == Screen.Review) wealth.reviewTab.value = 0
                                         if (currentRoute != screen.route) {
                                             navController.navigate(screen.route) {
                                                 popUpTo(navController.graph.findStartDestination().id) {
@@ -391,6 +396,12 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
                 .fillMaxSize()
                 .padding(innerPadding).consumeWindowInsets(innerPadding)
         ) {
+            composable(Screen.Tax.route) {
+                WealthHome(wealth, portfolioViewModel,
+                    entry = { navController.navigate(Screen.MonthlyUpdate.route) },
+                    reports = { navController.navigate(Screen.Reports.route) },
+                    detailed = { navController.popBackStack(Screen.Dashboard.route, false) })
+            }
             composable(Screen.Review.route) {
                 WealthHome(wealth, portfolioViewModel,
                     entry = { navController.navigate(Screen.MonthlyUpdate.route) },
@@ -523,7 +534,11 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
             }
 
             composable(Screen.Calculators.route) {
-                CalculatorsScreen(
+                val data by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+                val prefill = data.prefill()
+                if (data.loadFailed) TextButton(onClick = dashboardViewModel::loadInitialData) { Text("Retry loading portfolio") }
+                else if (prefill == null || prefill.plan?.month != month) androidx.compose.material3.LinearProgressIndicator()
+                else CalculatorsScreen(prefillData = prefill,
                     onNavigateBack = {
                         if (!navController.popBackStack()) {
                             navController.navigate(Screen.More.route)

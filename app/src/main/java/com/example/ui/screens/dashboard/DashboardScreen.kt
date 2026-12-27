@@ -195,7 +195,13 @@ fun DashboardScreen(
             }
         }
     ) { paddingValues ->
-        if (state.isLoading) {
+        if (state.loadFailed) {
+            Column(Modifier.fillMaxSize().padding(paddingValues).padding(24.dp),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn’t load your portfolio. Check available device storage and try again.")
+                Button(onClick = viewModel::loadInitialData) { Text("Retry") }
+            }
+        } else if (state.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1575,7 +1581,7 @@ fun DashboardScreen(
     // FIRE Assumptions & Forecast Editor Dialog
     if (showFireSettingsDialog) {
         EditFireSettingsDialog(
-            currentSettings = state.fireSettings,
+            currentSettings = state.planning?.resolved ?: state.fireSettings,
             onDismiss = { showFireSettingsDialog = false },
             onSave = { updatedSettings ->
                 viewModel.updateFireSettings(updatedSettings)

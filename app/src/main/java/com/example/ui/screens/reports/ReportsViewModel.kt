@@ -105,6 +105,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
             ) { mainPair, extraPair ->
                 Triple(mainPair.first, mainPair.second, extraPair)
             }.combine(db.portfolioDao().observeReceipts()) { data, _ -> data }
+                .combine(db.portfolioDao().trades()) { data, _ -> data }
                 .combine(db.portfolioDao().slips()) { data, _ -> data }.collect { (core, ledger, extras) ->
                 val snapshots = core.a
                 val views = core.b
@@ -332,6 +333,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                 val valuesBySnap = allValues.groupBy { it.snapshotId }
 
                 val pack = ReportingAnalyticsEngine.buildComprehensivePack(
+                    trades = db.portfolioDao().tradeList(),
                     receipts = db.portfolioDao().receipts().filter { r -> allAssets.any { it.id == r.assetId } },
                     salarySlips = db.portfolioDao().slips().first().filter { scopeOwner == null || it.ownerId == scopeOwner },
                     snapshots = allSnapshots,

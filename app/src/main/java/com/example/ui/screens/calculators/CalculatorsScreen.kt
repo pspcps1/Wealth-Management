@@ -34,11 +34,11 @@ import com.example.ui.theme.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculatorsScreen(
-    viewModel: CalculatorsViewModel = viewModel(),
+    prefillData: CalculatorAutoPrefillData,
     onNavigateBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val prefillData by viewModel.prefillState.collectAsStateWithLifecycle()
+
     var selectedCategory by remember { mutableStateOf(CalculatorCategory.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var activeCalculator by remember { mutableStateOf<CalculatorType?>(null) }

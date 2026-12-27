@@ -3,13 +3,10 @@ package com.example.domain.finance
 import com.example.data.local.entity.AssetEntity
 import com.example.data.local.entity.AssetMonthlyValueEntity
 import com.example.data.local.entity.MonthlySnapshotEntity
-import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.YearMonth
 import com.example.data.local.entity.IncomeReceipt
 import java.time.temporal.ChronoUnit
-import java.util.Date
-import java.util.Locale
 
 object XirrEngine {
 
@@ -22,66 +19,61 @@ object XirrEngine {
         snapshots: List<MonthlySnapshotEntity>,
         currentValue: Double,
         asOfSnapshotId: String? = null,
-        receipts: List<IncomeReceipt> = emptyList()
+        receipts: List<IncomeReceipt> = emptyList(),
+        trades: List<com.example.data.local.entity.InvestmentTrade> = emptyList()
     ): AssetXirrSummary {
         val sortedSnapshots = snapshots.filter { asOfSnapshotId == null || it.id <= asOfSnapshotId }.sortedWith(compareBy({ it.year }, { it.month }))
-        val valuesBySnapshot = historicalValues.associateBy { it.snapshotId }
+
 
         val currentEvalDate = (asOfSnapshotId ?: sortedSnapshots.lastOrNull()?.id)?.let {
             minOf(YearMonth.parse(it).atEndOfMonth(), LocalDate.now()).toString()
         } ?: LocalDate.now().toString()
 
-        // The statement date is a valuation date, not a purchase date.
-        if (asset.investmentDate.isBlank()) {
-            val cost = historicalValues.filter { it.snapshotId <= currentEvalDate.take(7) }
-                .maxByOrNull { it.snapshotId }?.investedAmount ?: asset.initialInvestedAmount
-            return AssetXirrSummary(null, false, totalInvested = cost, currentValue = currentValue,
-                absoluteGain = currentValue - cost, message = "Add the purchase date to calculate XIRR.")
-        }
-        // Determine effective start date
-        val firstSnapshotWithValue = sortedSnapshots.firstOrNull { snap ->
-            val v = valuesBySnapshot[snap.id]
-            v != null && (v.value > 0 || v.investedAmount > 0)
-        }
-
-        val effectiveStartDate = when {
-            asset.investmentDate.isNotBlank() -> asset.investmentDate
-            firstSnapshotWithValue != null -> "${firstSnapshotWithValue.id}-01"
-            else -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(asset.createdAt))
-        }
-
-        val firstRecordedVal = firstSnapshotWithValue?.let { valuesBySnapshot[it.id] }
-        val initialInvested = when {
-            asset.initialInvestedAmount > 0 -> asset.initialInvestedAmount
-            firstRecordedVal != null && firstRecordedVal.investedAmount > 0 -> firstRecordedVal.investedAmount
-            firstRecordedVal != null && firstRecordedVal.value > 0 -> firstRecordedVal.value
-            else -> 0.0
-        }
-
+        val entries = trades.filter { it.assetId == asset.id && it.date <= currentEvalDate }.sortedBy { it.date }
+        val rows = historicalValues.filter { it.snapshotId <= currentEvalDate.take(7) }.sortedBy { it.snapshotId }
+        val cost = rows.lastOrNull()?.investedAmount ?: asset.initialInvestedAmount
+        fun incomplete(reason: String) = AssetXirrSummary(null, false, totalInvested = cost,
+            currentValue = currentValue, absoluteGain = currentValue - cost, message = reason)
+        val first = rows.firstOrNull()
+        val effectiveStartDate = asset.investmentDate.ifBlank { entries.firstOrNull()?.date.orEmpty() }
+        if (runCatching { LocalDate.parse(effectiveStartDate) }.isFailure || effectiveStartDate > currentEvalDate)
+            return incomplete("Add the purchase date to calculate XIRR.")
         val cashFlows = mutableListOf<CashFlowItem>()
-
-        // 1. Initial Outflow
-        if (initialInvested > 0) {
-            cashFlows.add(CashFlowItem(date = effectiveStartDate, amount = -initialInvested))
-        }
-
-        // 2. Subsequent monthly flows
-        var previousInvested = initialInvested
         val income = receipts.filter { it.assetId == asset.id && it.receivedDate in effectiveStartDate..currentEvalDate }
-        sortedSnapshots.forEach { snap ->
-            val v = valuesBySnapshot[snap.id] ?: return@forEach
-            if (snap.id < effectiveStartDate.take(7)) return@forEach
-            val date = maxOf(effectiveStartDate, minOf("${snap.id}-05", currentEvalDate))
-            val paid = income.filter { it.receivedDate.startsWith(snap.id) }.sumOf { it.principal }
-            val alreadyInOpening = snap.id == effectiveStartDate.take(7) &&
-                v.investedAmount == initialInvested && v.contributions == initialInvested
-            if (v.contributions > 0 && !alreadyInOpening) cashFlows += CashFlowItem(date, -v.contributions)
-            if (v.withdrawals > paid) cashFlows += CashFlowItem(date, v.withdrawals - paid)
-            if (v.contributions == 0.0 && v.withdrawals == 0.0 && paid == 0.0 && v.investedAmount > 0) {
-                val delta = v.investedAmount - previousInvested
-                if (kotlin.math.abs(delta) >= .005) cashFlows += CashFlowItem(date, -delta)
+        val opening = asset.initialInvestedAmount.takeIf { it > 0 }
+            ?: ((first?.investedAmount ?: 0.0) - (first?.contributions ?: 0.0)).coerceAtLeast(0.0)
+        val boughtAtStart = entries.any { it.date == effectiveStartDate && it.amount > 0 } &&
+            first?.snapshotId == effectiveStartDate.take(7) && first.investedAmount <= first.contributions
+        if (opening > 0 && !boughtAtStart) {
+            if (asset.investmentDate.isBlank()) return incomplete("Add the opening purchase date.")
+            cashFlows += CashFlowItem(effectiveStartDate, -opening)
+        }
+        val grouped = entries.groupBy { it.date.take(7) }
+        var previous = opening
+        for (row in rows) {
+            val month = row.snapshotId
+            val principal = income.filter { it.receivedDate.startsWith(month) }.sumOf { it.principal }
+            val dated = grouped[month].orEmpty()
+            if (dated.isNotEmpty()) {
+                if (kotlin.math.abs(dated.sumOf { it.amount.coerceAtLeast(0.0) } - row.contributions) > .005 ||
+                    kotlin.math.abs(dated.sumOf { (-it.amount).coerceAtLeast(0.0) } - row.withdrawals) > .005)
+                    return incomplete("Reconcile dated trades for $month.")
+                var paid = principal
+                for (trade in dated) {
+                    if (trade.date < effectiveStartDate) return incomplete("Check purchase date against trades.")
+                    val covered = minOf(paid, (-trade.amount).coerceAtLeast(0.0))
+                    paid -= covered
+                    if (trade.amount + covered != 0.0) cashFlows += CashFlowItem(trade.date, -trade.amount - covered)
+                }
+            } else {
+                val openingRecorded = month == effectiveStartDate.take(7) && row.contributions == opening && row.investedAmount == opening
+                val added = if (openingRecorded) 0.0 else row.contributions
+                val removed = (row.withdrawals - principal).coerceAtLeast(0.0)
+                if (added != removed || (added == 0.0 && principal == 0.0 && row.investedAmount > 0 &&
+                        kotlin.math.abs(row.investedAmount - previous) > .005))
+                    return incomplete("Enter transaction dates for $month to calculate XIRR.")
             }
-            if (v.investedAmount > 0) previousInvested = v.investedAmount
+            previous = row.investedAmount
         }
         income.forEach { cashFlows += CashFlowItem(it.receivedDate, it.gross + it.principal) }
         cashFlows.sortBy { it.date }

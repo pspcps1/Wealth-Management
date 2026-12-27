@@ -2,6 +2,8 @@ package com.example.domain.engine
 
 import com.example.data.local.entity.*
 import com.example.domain.finance.IncomeSchedule
+import com.example.domain.finance.planning
+import com.example.domain.finance.Planning
 import com.example.domain.finance.valuationHistory
 import com.example.domain.finance.countsForReturns
 import com.example.domain.finance.amountDue
@@ -46,7 +48,8 @@ object ReportingAnalyticsEngine {
         customSelectedAssetIds: Set<Long>,
         targetAllocations: List<TargetAllocationBucket> = defaultTargetAllocations(),
         receipts: List<IncomeReceipt> = emptyList(),
-        salarySlips: List<SalarySlip> = emptyList()
+        salarySlips: List<SalarySlip> = emptyList(),
+        trades: List<InvestmentTrade> = emptyList()
     ): ComprehensiveAnalyticsPack {
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
         val targetSnap = sortedSnapshots.find { it.id == periodBId } ?: sortedSnapshots.lastOrNull()
@@ -122,7 +125,7 @@ object ReportingAnalyticsEngine {
         val datedFlows = investments.mapNotNull { asset ->
             val row = closing[asset.id] ?: return@mapNotNull null
             XirrEngine.calculateAssetXirr(asset, byAsset[asset.id].orEmpty(), history, row.value,
-                period.toString(), receipts)
+                period.toString(), receipts, trades)
         }
         val asOfDate = minOf(period.atEndOfMonth(), java.time.LocalDate.now()).toString()
 
@@ -278,12 +281,15 @@ object ReportingAnalyticsEngine {
         )
 
         // 6. GOALS & FIRE PLANNING ENGINE
+        val plan = planning(period, assets, categories, currentValues, recurringFlows, salarySlips, totalMonthlyExpense,
+            netWorthReport.trueNetWorth, netWorthReport.totalLiabilities, fireSettings)
         val goalsAndFireReport = buildGoalsAndFireReport(
+            plan = plan,
             assets = assets,
             categories = categories,
             currentValues = currentValues,
-            fireSettings = fireSettings,
-            trueNetWorth = netWorthReport.trueNetWorth,
+            fireSettings = plan.resolved,
+            trueNetWorth = plan.corpus,
             essentialMonthlyExpense = waterfall.essentialLivingExpenses.takeIf { it > 0.0 } ?: fireSettings.monthlyExpenses
         )
 
@@ -323,6 +329,7 @@ object ReportingAnalyticsEngine {
 
         return ComprehensiveAnalyticsPack(
             activeSnapshotLabel = activeLabel,
+            plan = plan,
             hasOpeningBalance = hasOpening,
             carriedCount = currentValues.count { it.notes.startsWith("Auto-copied from ") },
             investmentHistory = historicalPoints,
@@ -697,6 +704,7 @@ object ReportingAnalyticsEngine {
     }
 
     private fun buildGoalsAndFireReport(
+        plan: Planning,
         assets: List<AssetEntity>,
         categories: List<CategoryEntity>,
         currentValues: List<AssetMonthlyValueEntity>,
@@ -743,7 +751,7 @@ object ReportingAnalyticsEngine {
         }
 
         if (fireSettings.monthlyExpenses <= 0) return GoalsAndFirePlanningReport(goals = goalItems)
-        val baseFire = FireCalculator.calculateForecast(fireSettings, trueNetWorth)
+        val baseFire = plan.fire()
         val fireGap = (baseFire.targetFireCorpus - trueNetWorth).coerceAtLeast(0.0)
 
         val scenarios = listOf(FireScenarioProjection(

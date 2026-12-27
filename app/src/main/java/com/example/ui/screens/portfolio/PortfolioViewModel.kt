@@ -93,7 +93,7 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 db.portfolioDao().observeReceipts()
             ) { snapshots, categories, assets, _, _ ->
                 Triple(snapshots, categories, assets)
-            }.collectLatest { (snapshots, categories, assets) ->
+            }.combine(db.portfolioDao().trades()) { data, _ -> data }.collectLatest { (snapshots, categories, assets) ->
                 val activeSnapId = _uiState.value.selectedSnapshotId.ifEmpty {
                     snapshots.lastOrNull()?.id ?: ""
                 }
@@ -127,6 +127,7 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
         } ?: SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
         val payments = db.portfolioDao().receipts()
+        val trades = db.portfolioDao().tradeList()
         val receipts = payments.groupBy { it.assetId }
         val performance = snapshotId.takeIf { it.isNotEmpty() }?.let {
             ReviewLedger(assets, history, categories, payments).month(java.time.YearMonth.parse(it))
@@ -153,7 +154,7 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 snapshots = snapshots,
                 currentValue = curVal,
                 asOfSnapshotId = snapshotId.ifEmpty { null },
-                receipts = receipts[asset.id].orEmpty()
+                receipts = receipts[asset.id].orEmpty(), trades = trades
             )
 
 

@@ -279,6 +279,7 @@ data class CustomAdhocFilteredReport(
 )
 
 data class ComprehensiveAnalyticsPack(
+    val plan: com.example.domain.finance.Planning? = null,
     val activeSnapshotLabel: String = "",
     val hasOpeningBalance: Boolean = false,
     val comparisonSnapshotLabel: String = "",

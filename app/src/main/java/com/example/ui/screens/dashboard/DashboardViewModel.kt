@@ -21,12 +21,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 data class DashboardUiState(
     val isLoading: Boolean = true,
+    val loadFailed: Boolean = false,
+    val planning: Planning? = null,
     val isHousehold: Boolean = true,
     val userProfile: UserProfile = UserProfile(),
     val fireSettings: FireSettings = FireSettings(),
@@ -121,31 +125,14 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
     private fun observeFireSettings() {
         viewModelScope.launch {
             fireSettingsRepository.fireSettings.collect { settings ->
-                _uiState.update { state ->
-                    val forecast = state.portfolioSummary?.let { sum ->
-                        FireCalculator.calculateForecast(settings, sum.totalValue)
-                    }
-                    state.copy(
-                        fireSettings = settings,
-                        fireForecast = forecast
-                    )
-                }
+                _uiState.update { it.copy(fireSettings = settings) }
+                if (_uiState.value.selectedView != null) refreshDashboardCalculations()
             }
         }
     }
 
     fun updateFireSettings(settings: FireSettings) {
-        viewModelScope.launch {
-            fireSettingsRepository.updateFireSettings(settings)
-            val currentNetWorth = _uiState.value.portfolioSummary?.totalValue ?: 0.0
-            val forecast = FireCalculator.calculateForecast(settings, currentNetWorth)
-            _uiState.update {
-                it.copy(
-                    fireSettings = settings,
-                    fireForecast = forecast
-                )
-            }
-        }
+        viewModelScope.launch { fireSettingsRepository.updateFireSettings(settings) }
     }
 
     private fun observeUserProfile() {
@@ -174,8 +161,15 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
         }
     }
 
-    private fun loadInitialData() {
-        viewModelScope.launch {
+    private var loadingJob: kotlinx.coroutines.Job? = null
+    private val errors = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
+        _uiState.update { it.copy(isLoading = false, loadFailed = true) }
+    }
+
+    fun loadInitialData() {
+        loadingJob?.cancel()
+        _uiState.update { it.copy(isLoading = true, loadFailed = false) }
+        loadingJob = viewModelScope.launch(errors) {
             repository.ensureDefaults()
             combine(
                 repository.getAllSnapshots(),
@@ -188,6 +182,9 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
             }.combine(db.portfolioDao().getAllValues()) { bundle, _ -> bundle }
                 .combine(db.portfolioDao().observeReceipts()) { bundle, _ -> bundle }
                 .combine(db.expenseDao().getAllExpenses()) { bundle, _ -> bundle }
+                .combine(db.portfolioDao().slips()) { bundle, _ -> bundle }
+                .combine(db.loanDao().getAllLoans()) { bundle, _ -> bundle }
+                .combine(db.creditCardDao().getAllCards()) { bundle, _ -> bundle }
                 .collect { bundle ->
                 val snapshots = bundle.snapshots
                 val views = bundle.views
@@ -502,7 +499,7 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
         if (snapId == null || view == null) {
             _uiState.update {
                 it.copy(
-                    isLoading = false,
+                    isLoading = state.snapshots.isEmpty() || view == null,
                     portfolioSummary = null,
                     categoryGrowths = emptyList(),
                     allocations = emptyList(),
@@ -515,8 +512,8 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
             return
         }
 
-        refreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            _uiState.update { it.copy(isLoading = true) }
+        refreshJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default + errors) {
+            _uiState.update { it.copy(isLoading = it.portfolioSummary == null) }
 
             val summary = repository.calculatePortfolioSummary(snapId, view, state.selectedTimeRange)
             val categories = repository.calculateCategoryGrowth(snapId, view, state.selectedTimeRange)
@@ -533,7 +530,17 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
             val investmentIds = state.assets.filter { it.categoryId in included }.map { it.id }.toSet()
             val review = ReviewLedger(state.assets, repository.getAllAssetValuesList(), state.categories, receipts).month(period)
 
-            val forecast = FireCalculator.calculateForecast(state.fireSettings, summary.totalValue)
+            val closing = valuationHistory(state.assets, repository.getAllAssetValuesList(), listOf(snapId))[snapId].orEmpty()
+            val balance = com.example.domain.engine.UnifiedFinancialEngine.calculateNetWorthReport(
+                state.categories, state.assets, closing,
+                loans = db.loanDao().getAllLoansList().filter { scopeOwner == null || it.ownerId == scopeOwner },
+                creditCards = db.creditCardDao().getAllCardsList().filter { scopeOwner == null || it.ownerId == scopeOwner })
+            val plan = planning(period, state.assets, state.categories, closing, state.recurringFlows,
+                db.portfolioDao().slips().first().filter { scopeOwner == null || it.ownerId == scopeOwner },
+                repository.getExpensesBySnapshotList(snapId).sumOf { it.amount },
+                balance.trueNetWorth, balance.totalLiabilities, state.fireSettings)
+            val forecast = plan.fire()
+            ensureActive()
 
             _uiState.update {
                 it.copy(
@@ -541,6 +548,7 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
                     portfolioSummary = summary,
                     investments = review.investments(investmentIds),
                     monthReceipts = review.receipts,
+                    planning = plan, loadFailed = false,
                     fireForecast = forecast,
                     categoryGrowths = categories,
                     allocations = allocations,
