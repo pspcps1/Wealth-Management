@@ -35,7 +35,7 @@ data class ReportsUiState(
     val portfolioViews: List<PortfolioViewEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val assets: List<AssetEntity> = emptyList(),
-    val investmentOptions: List<CategoryEntity> = emptyList(),
+    val firstInvestment: Map<String, String> = emptyMap(),
     val filterId: String? = null,
     val selectedView: PortfolioViewEntity? = null,
     val activeCategory: ReportCategoryTab = ReportCategoryTab.INSIGHTS,
@@ -52,6 +52,10 @@ data class ReportsUiState(
     val targetAllocations: List<TargetAllocationBucket> = ReportingAnalyticsEngine.defaultTargetAllocations(),
     val analyticsPack: ComprehensiveAnalyticsPack? = null
 ) {
+    val investmentOptions = categories.filter { category ->
+        firstInvestment[category.id]?.let { it <= periodBId } == true &&
+            (category.countsForReturns() || category.id == "real_estate")
+    }.sortedBy { it.name.lowercase() }
     val activeFilter get() = investmentOptions.find { it.id == filterId }
         ?.takeUnless { activeCategory.profileOnly() }
 }
@@ -124,10 +128,8 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                 val views = core.b
                 val categories = core.c
                 val assets = core.d
-                val options = categories.filter { category ->
-                    (category.countsForReturns() || category.id == "real_estate") && (assets.any { it.categoryId == category.id } ||
-                        core.e.any { it.assetId == null && it.categoryId == category.id && it.type in investmentTypes })
-                }.sortedBy { it.name.lowercase() }
+                // Only funded holdings belonging to this profile. A future SIP alone is not a position.
+                val firstInvestment = fundedCategories(assets, ledger.a)
 
                 val sorted = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
                 val currentState = _uiState.value
@@ -165,8 +167,8 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                         categories = categories,
                         assets = assets,
                         selectedView = activeView,
-                        investmentOptions = options,
-                        filterId = it.filterId?.takeIf { id -> options.any { category -> category.id == id } },
+                        firstInvestment = firstInvestment,
+                        filterId = it.filterId?.takeIf { id -> firstInvestment[id]?.let { start -> start <= pB } == true },
                         targetAllocations = rebalanceTargetsRepository.targets.value,
                         periodAId = pA,
                         periodBId = pB
@@ -245,7 +247,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
     }
 
     fun setPeriodB(id: String) {
-        _uiState.update { it.copy(periodBId = id) }
+        _uiState.update { it.copy(periodBId = id, filterId = it.filterId?.takeIf { key -> it.firstInvestment[key]?.let { start -> start <= id } == true }) }
         selectTimeGranularity(_uiState.value.timeGranularity)
     }
 
@@ -420,4 +422,16 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
         val d: D,
         val e: E
     )
+}
+
+internal fun fundedCategories(assets: List<AssetEntity>, values: List<AssetMonthlyValueEntity>): Map<String, String> {
+    val category = assets.associate { it.id to it.categoryId }
+    val first = mutableMapOf<String, String>()
+    for (row in values) {
+        val id = category[row.assetId] ?: continue
+        if (row.value > 0 || row.investedAmount > 0 || row.contributions > 0) {
+            first[id] = minOf(first[id] ?: row.snapshotId, row.snapshotId)
+        }
+    }
+    return first
 }

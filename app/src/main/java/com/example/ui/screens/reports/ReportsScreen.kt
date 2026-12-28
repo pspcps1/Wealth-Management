@@ -493,7 +493,6 @@ private fun PeriodDropdownBox(
 
 @Composable
 private fun InvestmentFilter(state: ReportsUiState, choose: (String?) -> Unit) {
-    if (state.investmentOptions.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
     val selected = state.investmentOptions.find { it.id == state.filterId }
     Column {
@@ -503,11 +502,14 @@ private fun InvestmentFilter(state: ReportsUiState, choose: (String?) -> Unit) {
                     shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White)) {
                     Icon(Icons.Default.FilterList, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(selected?.name ?: "All categories", Modifier.weight(1f))
+                    Text("Category · ${selected?.name ?: "Overall"}", Modifier.weight(1f))
                     Icon(Icons.Default.ExpandMore, null)
                 }
                 DropdownMenu(expanded, { expanded = false }) {
-                    DropdownMenuItem({ Text("All categories") }, { expanded = false; choose(null) })
+                    DropdownMenuItem({ Text("Overall") }, { expanded = false; choose(null) })
+                    if (state.investmentOptions.isEmpty()) {
+                        DropdownMenuItem({ Text("No investments recorded through this month") }, {}, enabled = false)
+                    }
                     state.investmentOptions.forEach { category ->
                         DropdownMenuItem(text = { Text(category.name) },
                             modifier = Modifier.testTag("report_filter_${category.id}"),

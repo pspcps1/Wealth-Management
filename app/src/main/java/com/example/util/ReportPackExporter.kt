@@ -64,9 +64,10 @@ object ReportPackExporter {
                 sb.appendLine("Categories,$category,Returns (%),${row.monthly ?: ""},${row.annual ?: ""},${row.gain ?: ""},1 month / 12 months / gain this month")
             }
             pack.plan?.let { plan ->
-                for (years in listOf(2, 5, 10)) {
-                    val end = plan.project(years, 8.0).last()
-                    sb.appendLine("Forecast,$years years,8% baseline,${plan.value},${end.value},${end.value - plan.value - end.deposits},New deposits ${end.deposits}")
+                for (end in plan.project(10, 8.0).drop(1)) {
+                    val years = end.year
+                    sb.appendLine("Forecast,$years years,8% holdings only,${plan.value},${end.existing},${end.existing - plan.value},No deposits")
+                    sb.appendLine("Forecast,$years years,8% with deposits,${plan.value},${end.value},${end.value - plan.value - end.deposits},New deposits ${end.deposits}")
                 }
             }
             with(pack.cashFlowReport) {

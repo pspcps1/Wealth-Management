@@ -97,7 +97,7 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
     }
     var duration by remember { mutableStateOf("5") }
     var expected by remember { mutableStateOf("8") }
-    var additional by remember { mutableStateOf("") }
+    var additional by remember(plan.buckets.map { it.id }) { mutableStateOf("") }
     var customize by remember { mutableStateOf(false) }
     val custom = remember(source.month) { mutableStateMapOf<String, String>() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -106,7 +106,10 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
             Line("Current value", money(plan.value))
             Line("Cost to date", money(plan.cost))
             Line("Due next month", money(plan.next))
-            Note("Includes scheduled instalments on their due months. Enter only extra savings below.")
+            Note("Compare today’s holdings alone with continuing scheduled deposits. Add only a new SIP below.")
+            plan.buckets.filter { it.rules.isNotEmpty() }.forEach { bucket ->
+                Note("${bucket.name} · ${money(bucket.due(plan.month.plusMonths(1)))} next month")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(2, 5, 10).forEach { n ->
                     FilterChip(duration == n.toString(), { duration = n.toString() }, label = { Text("${n}Y") })
@@ -125,7 +128,7 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
         val years = duration.toIntOrNull()
         val rate = expected.toDoubleOrNull()
         val extra = additional.ifBlank { "0" }.toDoubleOrNull()
-        val rates = if (customize) custom.filterValues { it.isNotBlank() }.mapValues { it.value.toDoubleOrNull() ?: Double.NaN } else emptyMap()
+        val rates = if (customize) custom.filterKeys { id -> plan.buckets.any { it.id == id } }.filterValues { it.isNotBlank() }.mapValues { it.value.toDoubleOrNull() ?: Double.NaN } else emptyMap()
         if (years == null || years !in 1..60 || rate == null || rate !in -99.0..100.0 || extra == null ||
             extra !in 0.0..1e12 || rates.values.any { it !in -99.0..100.0 }) {
             Note("Check the duration, additional SIP and annual rates (−99% to 100%).")
@@ -133,8 +136,27 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
         }
         val series = remember(plan, years, rate, extra, rates) { plan.project(years, rate, extra, rates) }
         val end = series.last()
-        Block("Projected value · ${plan.month.plusYears(years.toLong())}") {
-            Text(money(end.value), fontSize = 25.sp, color = sea, fontWeight = FontWeight.Bold)
+        Block("Stop vs continue · ${plan.month.plusYears(years.toLong())}") {
+            Line("Stop · holdings only", money(end.existing), cobalt)
+            Line("Continue · with deposits", money(end.value), sea)
+            Line("Difference", money(end.future))
+            Note("Stop assumes no new contributions. Continue includes scheduled SIPs, RD and PF deposits where applicable, plus the extra SIP. Both use the same rates.")
+        }
+        Block("Year by year") {
+            Note("Blue · no new deposits     Green · continue investing")
+            val peak = series.maxOf { it.value }.coerceAtLeast(1.0)
+            series.drop(1).forEach { point ->
+                val previous = series[point.year - 1]
+                HorizontalDivider()
+                Text("${plan.month.plusYears(point.year.toLong())}   ·   Year ${point.year}", fontWeight = FontWeight.SemiBold)
+                Line("Stop", money(point.existing), cobalt)
+                Bar(point.existing / peak, cobalt)
+                Line("Continue", money(point.value), sea)
+                Bar(point.value / peak, sea)
+                Note("Added this year ${money(point.deposits - previous.deposits)} · gap ${money(point.future)}")
+            }
+        }
+        Block("With deposits · year $years") {
             Line("Existing holdings at end", money(end.existing))
             Line("Growth on holdings", money(end.existing - plan.value))
             Line("Future deposits", money(end.deposits))
@@ -144,29 +166,19 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
             Line("Estimated new gains", money(end.value - plan.value - end.deposits), sea)
             Note("Effective annual rates, compounded monthly. Contributions arrive at month end. Flat extra SIP, no taxes, fees or automatic reinvestment of salary.")
         }
-        Block("Year by year") {
-            Note("Blue shows your existing holdings at that date. Green shows future deposits with growth.")
-            val max = series.maxOf { it.value }.coerceAtLeast(1.0)
-            series.forEach { point ->
-                Line(if (point.year == 0) "Today" else "Year ${point.year}", money(point.value))
-                Row(Modifier.fillMaxWidth().height(10.dp).background(Color(0xffECF1F8))) {
-                    if (point.existing > 0) Spacer(Modifier.weight((point.existing / max).toFloat()).fillMaxHeight().background(cobalt))
-                    if (point.future > 0) Spacer(Modifier.weight((point.future / max).toFloat()).fillMaxHeight().background(sea))
-                    if (point.value < max) Spacer(Modifier.weight(((max - point.value) / max).toFloat().coerceAtLeast(.00001f)))
-                }
-            }
-        }
         if (!mf) Block("By category · year $years") {
             plan.buckets.forEach { b ->
                 val r = rates[b.id] ?: rate
                 val result = plan.copy(buckets = listOf(b)).project(years, r).last()
-                Line("${b.name} · $r%", money(result.value))
+                Text("${b.name} · $r%", fontWeight = FontWeight.SemiBold)
+                Line("Stop", money(result.existing), cobalt)
+                Line("Continue", money(result.value), sea)
                 Bar(result.value / end.value.coerceAtLeast(1.0), cobalt)
                 Note("Today ${money(b.value)}   +   deposits ${money(result.deposits)}   +   growth ${money(result.value - b.value - result.deposits)}")
             }
             if (extra > 0) Line("Extra SIP with growth", money(plan.copy(buckets = emptyList()).project(years, rate, extra).last().value))
         }
-        Block("Compare uniform rates") {
+        Block("With deposits · compare rates") {
             listOf(rate - 2, rate, rate + 2).filter { it in -99.0..100.0 }.forEach { r ->
                 Line("${pct(r)} annually", money(plan.project(years, r, extra).last().value))
             }

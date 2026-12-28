@@ -156,10 +156,10 @@ internal object ReportGraphics {
             pack.plan?.let { plan ->
                 for (years in listOf(2, 5, 10)) {
                     val end = plan.project(years, 8.0).last()
-                    row("$years years   /   New deposits ${money(end.deposits)}", money(end.value))
+                    row("$years years   /   Stop ${money(end.existing)}", "Continue ${money(end.value)}")
                 }
             }
-            label("Includes scheduled deposits at month end. Actual returns may vary.", 34f, 755f, 10f, slate)
+            label("Stop assumes no deposits. Continue includes scheduled month-end deposits.", 34f, 755f, 10f, slate)
             return
         }
         with(pack.netWorthReport) {
