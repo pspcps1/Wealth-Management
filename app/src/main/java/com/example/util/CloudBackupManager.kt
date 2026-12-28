@@ -47,6 +47,7 @@ object CloudBackupManager {
             val root = JSONObject(trimmed)
             if (root.optInt("version") >= 4 || root.has("payload"))
                 return PortableLedger.restore(root, repository, profileRepository, fireSettingsRepository)
+            if (root.has("portfolioMonths")) return SnapshotImporter.importSnapshotJson(repository, trimmed)
             require(root.has("snapshots") || root.has("snapshotId") || root.has("holdings")) { "Unknown backup format" }
 
             // Check if this is a Single-Month Snapshot JSON instead of a Full Multi-Month backup

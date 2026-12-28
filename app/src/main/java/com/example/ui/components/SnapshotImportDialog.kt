@@ -71,15 +71,23 @@ fun SnapshotImportDialog(
         error?.let { Hint(it, coral) }
         val data = preview
         if (data != null && !loading) {
-            Metric("Month", data.snapshotId)
-            Metric("Holdings, including closed", data.holdingsCount.toString())
+            if (data.months.size > 1) {
+                Metric("Months", "${data.months.first()} – ${data.months.last()}")
+                Hint("${data.months.size} statements. Assets and examples below are for ${data.snapshotId}.")
+            } else Metric("Month", data.snapshotId)
+            Metric("Balances, including closed", data.holdingsCount.toString())
             Metric("Recurring items", data.sipsCount.toString())
+            if (destination == null) {
+                Metric("Profiles in file", data.profileCount.toString())
+                Hint("New profile IDs get temporary names. Rename them in Review.")
+            }
             Metric("Assets in file", precise(data.totalValue), green)
             HorizontalDivider()
             data.sampleHoldings.forEach { Hint(it) }
-            Hint("Updates matching balances and recurring items. Other holdings stay unchanged.")
+            Hint(if (data.addMissingOnly) "Only adds missing records. Keeps matching balances and schedules."
+                else "Updates matching balances and recurring items. Other holdings stay unchanged.")
             Button({ onImportConfirmed(json) }, Modifier.fillMaxWidth().testTag("btn_confirm_import_json")) {
-                Text("Import ${data.snapshotLabel}")
+                Text(if (data.months.size > 1) "Import ${data.months.size} months" else "Import ${data.snapshotLabel}")
             }
         } else if (json.isNotBlank() && !loading) Hint("Check the snapshot format and amounts.")
     }
