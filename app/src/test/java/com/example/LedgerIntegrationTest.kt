@@ -459,4 +459,50 @@ class LedgerIntegrationTest {
         assertTrue(db.portfolioDao().tradeList().isEmpty())
         assertTrue(db.portfolioDao().documents().first().isEmpty())
     }
+
+    @Test fun rateOnlyStatementKeepsAmountsAndRealDatesAcrossBackup() = runBlocking {
+        val file = InvestmentStatementParser.parseText("Scheme Name,Folio,Invested,Current Value,XIRR,Return %\nIndex,123,10000,12100,0.5%,21%")
+        repo.importStatement(file,"2025-03","self",true)
+        val original = repo.getValuesBySnapshotList("2025-03").single()
+        assertEquals(.5,original.statementXirr!!,.001)
+        assertEquals("",repo.getAllAssetsList().single().investmentDate)
+        val asset = repo.getAllAssetsList().single().copy(investmentDate="2022-07-01")
+        repo.updateAsset(asset)
+        val rates = InvestmentStatementParser.parseText("Holdings as on 2025-03-21\nScheme Name,Folio,XIRR\nIndex,123,10%")
+        assertTrue(runCatching { repo.importStatement(rates,"2025-04","self",true) }.isFailure)
+        assertTrue(runCatching { repo.importStatement(rates,"2025-03","other",true) }.isFailure)
+        repo.importStatement(rates,"2025-03","self",true)
+        val expected = original.copy(statementXirr=10.0, statementAsOf="2025-03-21")
+        assertEquals(expected,repo.getValuesBySnapshotList("2025-03").single())
+        assertEquals(asset,repo.getAllAssetsList().single())
+        val archive = CloudBackupManager.createFullBackupJson(repo)
+        assertTrue(CloudBackupManager.restoreFullBackupJson(repo,archive).success)
+        assertEquals(expected,repo.getValuesBySnapshotList("2025-03").single())
+        assertEquals(asset,repo.getAllAssetsList().single())
+    }
+
+    @Test fun recurringDepositSkipsOpeningAndMaturityAndDoesNotLeakToStocks() = runBlocking {
+        val id = repo.saveAsset(AssetEntity(name="Deposit",categoryId="recurring_deposits",investmentDate="2025-01-15",
+            installmentAmount=1000.0, installmentFrequency="QUARTERLY", maturityDate="2026-01-15"))
+        val flow = repo.getAllRecurringCashFlowsList().single { it.assetId == id }
+        assertEquals("2025-04",flow.startMonth)
+        assertEquals("2025-12",flow.endMonth)
+        repo.updateAsset(repo.getAllAssetsList().single().copy(categoryId="indian_stocks"))
+        assertTrue(repo.getAllRecurringCashFlowsList().none { it.assetId == id })
+    }
+
+    @Test fun upgradeFromTwelveKeepsClosingValues() {
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("ALTER TABLE asset_monthly_values RENAME TO old_values")
+        sql.execSQL("CREATE TABLE asset_monthly_values AS SELECT assetId,snapshotId,value,investedAmount,contributions,withdrawals,notes FROM old_values")
+        sql.execSQL("INSERT INTO asset_monthly_values VALUES(1,'2025-03',123,99,5,0,'prior')")
+        AppDatabase.MIGRATION_12_13.migrate(sql)
+        sql.query("SELECT value, notes, statementXirr, statementAsOf FROM asset_monthly_values").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(123,it.getInt(0))
+            assertEquals("prior",it.getString(1))
+            assertTrue(it.isNull(2) && it.isNull(3))
+        }
+    }
+
 }
