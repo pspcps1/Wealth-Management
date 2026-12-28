@@ -32,14 +32,16 @@ object XirrEngine {
         val entries = trades.filter { it.assetId == asset.id && it.date <= currentEvalDate }.sortedBy { it.date }
         val rows = historicalValues.filter { it.snapshotId <= currentEvalDate.take(7) }.sortedBy { it.snapshotId }
         val cost = rows.lastOrNull()?.investedAmount ?: asset.initialInvestedAmount
+        val income = receipts.filter { it.assetId == asset.id && it.receivedDate <= currentEvalDate &&
+            it.receivedDate >= asset.investmentDate }
+        // Cost is the remaining basis. Include received interest/dividends, never returned principal.
         fun incomplete(reason: String) = AssetXirrSummary(null, false, totalInvested = cost,
-            currentValue = currentValue, absoluteGain = currentValue - cost, message = reason)
+            currentValue = currentValue, absoluteGain = currentValue - cost + income.sumOf { it.gross }, message = reason)
         val first = rows.firstOrNull()
         val effectiveStartDate = asset.investmentDate.ifBlank { entries.firstOrNull()?.date.orEmpty() }
         if (runCatching { LocalDate.parse(effectiveStartDate) }.isFailure || effectiveStartDate > currentEvalDate)
             return incomplete("Add the purchase date to calculate XIRR.")
         val cashFlows = mutableListOf<CashFlowItem>()
-        val income = receipts.filter { it.assetId == asset.id && it.receivedDate in effectiveStartDate..currentEvalDate }
         val opening = asset.initialInvestedAmount.takeIf { it > 0 }
             ?: ((first?.investedAmount ?: 0.0) - (first?.contributions ?: 0.0)).coerceAtLeast(0.0)
         val boughtAtStart = entries.any { it.date == effectiveStartDate && it.amount > 0 } &&
