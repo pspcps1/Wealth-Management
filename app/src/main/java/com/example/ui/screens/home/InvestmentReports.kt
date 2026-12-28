@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.entity.*
 import com.example.domain.finance.*
+import com.example.ui.components.CurrencyFormatter
 import com.example.ui.components.CurrencyFormatter.formatGrowthPercentage
 import com.example.ui.components.DateFieldWithPicker
 import java.time.LocalDate
@@ -18,43 +19,60 @@ import java.util.UUID
 
 internal fun LazyListScope.returnsReport(review: ReviewState, family: Household, vm: WealthViewModel) {
     val now = review.current
+    val insights = review.investments
+    val costs = insights.sinceCost.associateBy { it.asset.id }
     item {
         Panel("Investment returns") {
-            Metric("Comparable holdings", now.ranked.size.toString())
-            Metric("Net capital added", money(now.ranked.sumOf { it.capital.net }, true))
-            Metric("Gross income", precise(now.ranked.sumOf { it.gross }))
-            Metric("Gain after flows", if (now.ranked.isEmpty()) "—" else money(now.gain, true))
-            Hint("Ranked by gain as a percentage of opening value. Gain is the change in value less contributions, plus withdrawals and gross payouts. Cash and unreviewed months are excluded.")
-            Hint("If you only import balances, changes in invested cost estimate flows. Enter actual redemptions in Entry for greater accuracy.")
+            CostSummary(review)
+            if (now.ranked.isNotEmpty()) {
+                HorizontalDivider(color = edge)
+                Hint("Monthly comparison · ${now.ranked.size} of ${insights.investments.size} investments")
+                Metric("Net capital added", money(now.ranked.sumOf { it.capital.net }, true))
+                Metric("Gross income", precise(now.ranked.sumOf { it.gross }))
+                Metric("Gain after flows", money(now.gain, true))
+                Hint("Monthly gain removes net deposits and adds gross payouts. Missing flows may be estimated from changes in cost.")
+            } else if (insights.investments.isNotEmpty()) Hint(review.comparisonHint())
+            Hint(if (now.ranked.isEmpty()) "Ranked by percentage change since cost. This is a cumulative return."
+                else "Ranked by monthly return. Holdings without a comparison follow.")
         }
     }
-    val rows = now.ranked + now.rows.filter { it.percent == null }
+    val rows = now.rows.sortedByDescending {
+        if (now.ranked.isEmpty()) costs[it.asset.id]?.percent else it.percent
+    }
     items(rows, key = { it.asset.id }) { row ->
         var expanded by remember { mutableStateOf(false) }
         val asset = row.asset
         val owner = family.people.find { it.id == asset.ownerId }
         Panel(asset.name) {
+            val cost = costs[asset.id]
             val status = when {
                 row.cash -> "Balance only"
-                row.stale -> "Review balances"
-                row.opening == null || row.opening == 0.0 -> "No opening value"
-                else -> formatGrowthPercentage(row.percent)
+                row.carried -> "Confirm balance"
+                CurrencyFormatter.isMasked -> "••••"
+                row.percent != null -> "${formatGrowthPercentage(row.percent)} monthly"
+                cost != null -> "${formatGrowthPercentage(cost.percent)} since cost"
+                else -> "No comparison"
             }
+            val change = row.percent ?: cost?.percent
             Metric("${owner?.name ?: "Me"} · ${money(row.closing)}", status,
-                if (row.percent == null) muted else if (row.percent < 0) coral else green)
+                if (change == null) muted else if (change < 0) coral else green)
             if (row.percent != null) Metric("Monthly gain", money(row.gain!!, true))
+            if (cost != null) Metric("Since cost", money(cost.change, true))
+            if (!CurrencyFormatter.isMasked) row.statementXirr?.let {
+                Metric("Statement XIRR", "${formatGrowthPercentage(it)} p.a.")
+            }
             if (expanded) {
                 Metric("Opening value", row.opening?.let { money(it) } ?: "—")
                 Metric("Invested cost", money(row.cost))
-                if (!row.stale) {
+                if (row.percent != null) {
                     Metric(if (row.capital.estimated) "Estimated flow" else "Net flow", money(row.capital.net, true))
-                    Metric("Gross income", precise(row.gross))
                 }
+                if (now.receipts.any { it.assetId == asset.id }) Metric("Gross income", precise(row.gross))
                 HorizontalDivider()
                 Hint("MONTH-END VALUE  /  RETURN")
                 review.history.forEach { m ->
                     m.rows.firstOrNull { it.asset.id == asset.id }?.let {
-                        Metric(m.month.label(), "${money(it.closing)}  ·  ${it.percent?.let(::formatGrowthPercentage) ?: "—"}")
+                        Metric(m.month.label(), "${money(it.closing)}  ·  ${it.percent?.takeUnless { CurrencyFormatter.isMasked }?.let(::formatGrowthPercentage) ?: "—"}")
                     }
                 }
                 if (family.people.size > 1) {
@@ -70,26 +88,39 @@ internal fun LazyListScope.returnsReport(review: ReviewState, family: Household,
     }
 }
 
-internal fun LazyListScope.incomeReport(review: ReviewState, family: Household, vm: WealthViewModel) {
+internal fun LazyListScope.incomeReport(review: ReviewState, family: Household, vm: WealthViewModel, entry: () -> Unit) {
     val now = review.current
-    val due = review.schedule.filter { YearMonth.from(it.date) == now.month }
+    val due = review.due
+    val plan = review.cashFlow(family)
     val receipts = review.ledger.credits.associateBy { it.id }
     val assets = review.ledger.assets
     fun AssetEntity.label() = "$name · ${family.people.find { it.id == ownerId }?.name ?: "Me"}"
     item {
         var adding by remember { mutableStateOf(false) }
         Panel("Passive income received") {
-            Metric("Gross", precise(now.gross))
-            Metric("TDS withheld", precise(now.tds))
-            Metric("Net income", precise(now.net), green)
-            Metric("Principal returned", precise(now.principal))
-            HorizontalDivider(color = edge)
-            Metric("Scheduled net income", precise(due.sumOf { it.net }))
-            Hint("Only confirmed credits count as received. Principal is separate. Record changes to your bank and investment balances in Entry.")
+            if (now.receipts.isEmpty()) {
+                Hint("No confirmed investment receipts in ${now.month.label()}. A portfolio balance does not show which payouts reached your bank.")
+            } else {
+                Metric("Gross", precise(now.gross))
+                Metric("TDS withheld", precise(now.tds))
+                Metric("Net income", precise(now.net), green)
+                Metric("Principal returned", precise(now.principal))
+            }
+            if (due.isNotEmpty()) Metric("Scheduled net income", precise(due.sumOf { it.net }))
+            if (plan.plannedInterest > 0) Metric("Recurring interest plan", precise(plan.plannedInterest))
+            if (plan.plannedPrincipal > 0) Metric("Scheduled principal", precise(plan.plannedPrincipal))
+            Hint("Only confirmed credits count as received. Principal is separate. Salary, benefits and SIPs are shown on Overview.")
             if (assets.isNotEmpty()) Action("Record income") { adding = true }
             else Hint("Add your first investment in Entry to track payouts.")
         }
         if (adding) ReceiptEditor(assets, family, null, now.month, vm) { adding = false }
+    }
+    if (review.incompleteTerms.isNotEmpty()) item {
+        Panel("Check payout details") {
+            Hint("These holdings need more information to schedule income. Check the rate, payment frequency or maturity and TDS in Entry.")
+            review.incompleteTerms.forEach { Hint(it.asset.label(), ink) }
+            Action("Review in Entry", click = entry)
+        }
     }
     items(now.receipts, key = { "received-${it.id}" }) { credit ->
         var edit by remember { mutableStateOf(false) }

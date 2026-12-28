@@ -84,7 +84,18 @@ internal fun LazyListScope.taxReport(
                 "New regime tax" to money(totals.newRegime.tax),
                 "Old regime tax" to money(totals.oldRegime.tax)
             )
+            val scheduledPay = data.cashFlow(household).salary
             Panel("Tax planner · $fy") {
+                if (slips.isEmpty() && plan.annualSalary == 0.0 && scheduledPay > 0) {
+                    Metric("Scheduled salary · ${data.period.label()}", money(scheduledPay))
+                    Hint("A credit schedule can be take-home pay. Add a payslip or declare gross annual salary for a tax estimate.")
+                }
+                if (slips.isEmpty() && plan.annualSalary == 0.0 && plan.otherIncome == 0.0 &&
+                    totals.grossIncome == 0.0 && plan.otherTaxPaid == 0.0) {
+                    if (scheduledPay == 0.0) Hint("Add a payslip or declare annual income to estimate tax for this profile.")
+                    Action("Edit annual declarations") { declarations = true }
+                    return@Panel
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilterChip(modern, { modern = true }, { Text("New regime") })
                     FilterChip(!modern, { modern = false }, { Text("Old regime") })

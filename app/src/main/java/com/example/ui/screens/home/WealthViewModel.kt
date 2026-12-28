@@ -25,9 +25,24 @@ data class ReviewState(
     val ledger: ReviewLedger,
     val period: YearMonth,
     val history: List<MonthlyReview>,
-    val schedule: List<Payout>
+    val schedule: List<Payout>,
+    val ownerId: String? = null
 ) {
     val current = history.last()
+    val investments = current.investments()
+    val due = schedule.filter { YearMonth.from(it.date) == period }
+    val incompleteTerms = current.rows.filter { row ->
+        val a = row.asset
+        a.status == "ACTIVE" && a.maturityDate.let { it.isBlank() || it.take(7) >= period.toString() } &&
+            when (YieldTerms.forCategory(a.categoryId)) {
+                YieldTerms.BOND, YieldTerms.FD -> a.investmentDate.isBlank() ||
+                    (a.interestRate <= 0 && a.payoutFrequency == "NONE") ||
+                    (frequencyMonths(a.payoutFrequency) == 0 && a.maturityDate.isBlank() && a.tenureMonths <= 0)
+                YieldTerms.RD -> a.investmentDate.isBlank() || a.installmentAmount <= 0 || a.maturityDate.isBlank()
+                else -> false
+            }
+    }
+    fun cashFlow(family: Household) = reviewCashFlow(period, ownerId, ledger.assets, family.rules, family.slips)
 }
 
 class WealthViewModel @JvmOverloads constructor(application: Application,
@@ -48,12 +63,12 @@ class WealthViewModel @JvmOverloads constructor(application: Application,
 
     val review = combine(dao.getAllAssets(), dao.getAllValues(), dao.getAllCategories(), dao.observeReceipts(), owner) {
             assets, values, categories, receipts, filter ->
-        ReviewLedger(assets.filter { filter == null || it.ownerId == filter }, values, categories, receipts)
-    }.combine(month) { ledger, period ->
+        filter to ReviewLedger(assets.filter { filter == null || it.ownerId == filter }, values, categories, receipts)
+    }.combine(month) { (ownerId, ledger), period ->
         val history = (5L downTo 0L).map { ledger.month(period.minusMonths(it)) }
         val schedule = ledger.assets.filter { it.status == "ACTIVE" }
             .flatMap { IncomeSchedule.payouts(it, period, period.plusMonths(11)) }.sortedBy { it.date }
-        ReviewState(ledger, period, history, schedule)
+        ReviewState(ledger, period, history, schedule, ownerId)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun resume() = viewModelScope.launch { repo.ensureDefaults() }
