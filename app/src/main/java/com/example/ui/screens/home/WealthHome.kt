@@ -177,7 +177,7 @@ private fun WealthHero(review: ReviewState, debts: Double?) {
     val prior = review.history.dropLast(1).last()
     val future = period.month > YearMonth.now()
     val series = review.history.dropWhile { it.rows.isEmpty() }
-    Column(Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(listOf(ink, Color(0xFF07565C))))
+    Column(Modifier.fillMaxWidth().clip(shape).background(com.example.ui.theme.HeroCardGradient)
         .padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Hint(when { future -> "Last known assets"; debts != null -> "Household net worth"; else -> "Total assets" }, mint)
         Text(money(period.assets - (debts ?: 0.0)), color = Color.White, fontSize = 32.sp,

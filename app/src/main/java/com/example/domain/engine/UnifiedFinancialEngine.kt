@@ -351,7 +351,8 @@ object UnifiedFinancialEngine {
         historicalPoints: List<HistoricalDataPoint>,
         portfolioXirrPercent: Double?,
         inflationRatePercent: Double = 6.0,
-        priorCosts: Map<Long, Double> = emptyMap()
+        priorCosts: Map<Long, Double> = emptyMap(),
+        includeProperty: Boolean = false
     ): PortfolioPerformanceReport {
         val catById = categories.associateBy { it.id }
         val valByAssetId = currentValues.associateBy { it.assetId }
@@ -373,7 +374,7 @@ object UnifiedFinancialEngine {
             // Portfolio performance focuses on Investment & Retirement holdings (excludes bank cash & personal lending)
             if (classification == AssetClassification.LIQUID_CASH ||
                 classification == AssetClassification.RECEIVABLE_PRINCIPAL ||
-                classification == AssetClassification.ILLIQUID_PROPERTY
+                (classification == AssetClassification.ILLIQUID_PROPERTY && !includeProperty)
             ) {
                 continue
             }

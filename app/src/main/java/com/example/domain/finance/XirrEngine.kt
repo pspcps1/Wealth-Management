@@ -49,6 +49,8 @@ object XirrEngine {
             cashFlows += CashFlowItem(effectiveStartDate, -opening)
         }
         val grouped = entries.groupBy { it.date.take(7) }
+        if (grouped.keys.any { key -> rows.none { it.snapshotId == key } })
+            return incomplete("Add a closing statement for each month with dated trades.")
         var previous = opening
         for (row in rows) {
             val month = row.snapshotId
@@ -69,7 +71,7 @@ object XirrEngine {
                 val openingRecorded = month == effectiveStartDate.take(7) && row.contributions == opening && row.investedAmount == opening
                 val added = if (openingRecorded) 0.0 else row.contributions
                 val removed = (row.withdrawals - principal).coerceAtLeast(0.0)
-                if (added != removed || (added == 0.0 && principal == 0.0 && row.investedAmount > 0 &&
+                if (added != 0.0 || removed != 0.0 || (principal == 0.0 && row.investedAmount > 0 &&
                         kotlin.math.abs(row.investedAmount - previous) > .005))
                     return incomplete("Enter transaction dates for $month to calculate XIRR.")
             }

@@ -125,7 +125,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                 val categories = core.c
                 val assets = core.d
                 val options = categories.filter { category ->
-                    category.countsForReturns() && (assets.any { it.categoryId == category.id } ||
+                    (category.countsForReturns() || category.id == "real_estate") && (assets.any { it.categoryId == category.id } ||
                         core.e.any { it.assetId == null && it.categoryId == category.id && it.type in investmentTypes })
                 }.sortedBy { it.name.lowercase() }
 
@@ -371,6 +371,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                 val valuesBySnap = allValues.groupBy { it.snapshotId }
 
                 val pack = ReportingAnalyticsEngine.buildComprehensivePack(
+                    focusedCategory = filter,
                     trades = db.portfolioDao().tradeList().filter { it.assetId in ids },
                     receipts = db.portfolioDao().receipts().filter { r -> r.assetId in ids },
                     salarySlips = if (filter != null) emptyList() else db.portfolioDao().slips().first().filter { scopeOwner == null || it.ownerId == scopeOwner },
@@ -399,8 +400,7 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                     customSelectedAssetIds = state.customSelectedAssetIds,
                     targetAllocations = rebalanceTargetsRepository.targets.value
                 )
-                Pair(comparison, if (filter == null) pack else pack.copy(
-                    investmentCategory = filter.name, insights = emptyList()))
+                Pair(comparison, pack)
             }
 
             _uiState.update {

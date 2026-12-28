@@ -49,7 +49,8 @@ object ReportingAnalyticsEngine {
         targetAllocations: List<TargetAllocationBucket> = defaultTargetAllocations(),
         receipts: List<IncomeReceipt> = emptyList(),
         salarySlips: List<SalarySlip> = emptyList(),
-        trades: List<InvestmentTrade> = emptyList()
+        trades: List<InvestmentTrade> = emptyList(),
+        focusedCategory: CategoryEntity? = null
     ): ComprehensiveAnalyticsPack {
         val sortedSnapshots = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
         val targetSnap = sortedSnapshots.find { it.id == periodBId } ?: sortedSnapshots.lastOrNull()
@@ -84,7 +85,9 @@ object ReportingAnalyticsEngine {
             insurancePolicies = insurancePolicies
         )
 
-        val investmentCategories = categories.filter { it.countsForReturns() }.map { it.id }.toSet()
+        // Property may be modelled explicitly without counting the home in normal financial assets or FIRE.
+        val includeProperty = focusedCategory?.id == "real_estate"
+        val investmentCategories = categories.filter { it.countsForReturns() || (includeProperty && it.id == "real_estate") }.map { it.id }.toSet()
         val closingIds = currentValues.map { it.assetId }.toSet()
         val investments = assets.filter { it.id in closingIds && it.categoryId in investmentCategories }
             .map { if (it.status == "ACTIVE") it else it.copy(status = "ACTIVE") }
@@ -135,6 +138,7 @@ object ReportingAnalyticsEngine {
             currentValues = currentValues,
             historicalPoints = historicalPoints,
             priorCosts = balances[period.minusMonths(1).toString()].orEmpty().associate { it.assetId to it.investedAmount },
+            includeProperty = includeProperty,
             portfolioXirrPercent = XirrEngine.calculateAggregatedXirr(datedFlows, asOfDate),
             inflationRatePercent = fireSettings.inflationRate
         )
@@ -283,7 +287,7 @@ object ReportingAnalyticsEngine {
 
         // 6. GOALS & FIRE PLANNING ENGINE
         val plan = planning(period, assets, categories, currentValues, recurringFlows, salarySlips, totalMonthlyExpense,
-            netWorthReport.trueNetWorth, netWorthReport.totalLiabilities, fireSettings)
+            netWorthReport.trueNetWorth, netWorthReport.totalLiabilities, fireSettings, includeProperty)
         val goalsAndFireReport = buildGoalsAndFireReport(
             plan = plan,
             assets = assets,
@@ -316,7 +320,7 @@ object ReportingAnalyticsEngine {
             periodBLabel = activeLabel
         )
 
-        val insights = buildInsightCards(
+        val insights = if (focusedCategory != null) emptyList() else buildInsightCards(
             attribution = attribution,
             portfolioReport = portfolioDeepDive,
             rebalancingReport = rebalancingReport,
@@ -329,6 +333,7 @@ object ReportingAnalyticsEngine {
         )
 
         return ComprehensiveAnalyticsPack(
+            investmentCategory = focusedCategory?.name,
             activeSnapshotLabel = activeLabel,
             performanceByCategory = com.example.domain.finance.categoryPerformance(period, categories, assets, balances, receipts),
             plan = plan,

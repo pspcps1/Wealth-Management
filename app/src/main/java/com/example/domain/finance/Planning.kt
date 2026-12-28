@@ -66,13 +66,16 @@ data class Planning(
 
 fun planning(month: YearMonth, assets: List<AssetEntity>, categories: List<CategoryEntity>,
     closing: List<AssetMonthlyValueEntity>, flows: List<RecurringCashFlowEntity>,
-    slips: List<SalarySlip>, spend: Double, netWorth: Double, liabilities: Double, settings: FireSettings): Planning {
+    slips: List<SalarySlip>, spend: Double, netWorth: Double, liabilities: Double, settings: FireSettings,
+    includeProperty: Boolean = false): Planning {
     val byId = assets.associateBy { it.id }
     val active = flows.filter { it.isActive && (it.endMonth == null || it.endMonth > month.toString()) &&
         (it.assetId == null || byId[it.assetId]?.status == "ACTIVE") }
     val rules = active.filter { it.type in investmentTypes }.groupBy { byId[it.assetId]?.categoryId ?: it.categoryId }
     val rows = closing.groupBy { byId[it.assetId]?.categoryId }
-    val buckets = categories.filter { it.countsForReturns() && (it.id in rows || it.id in rules) }.map { category ->
+    val buckets = categories.filter {
+        (it.countsForReturns() || (includeProperty && it.id == "real_estate")) && (it.id in rows || it.id in rules)
+    }.map { category ->
         val values = rows[category.id].orEmpty()
         InvestmentBucket(category.id, category.name, values.sumOf { it.value },
             values.sumOf { it.costFor(byId.getValue(it.assetId)) }, rules[category.id].orEmpty())
