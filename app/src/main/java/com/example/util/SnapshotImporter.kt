@@ -194,7 +194,15 @@ object SnapshotImporter {
                     } else match.id
                     require(seen.add(id)) { "Repeated holding $name. No changes applied." }
                     val current = previous[id] ?: AssetMonthlyValueEntity(id, snapshotId, 0.0, match?.initialInvestedAmount ?: investedAmount)
+                    val supplied = if (categoryId == "mutual_funds" && !h.isNull("xirrPercent")) {
+                        h.getString("xirrPercent").trim().removeSuffix("%").toDouble().also {
+                            require(it.isFinite() && it >= -100) { "Check XIRR for $name." }
+                        }
+                    } else null
                     valuesToSave += current.copy(value = currentValue,
+                        statementXirr = supplied ?: current.statementXirr,
+                        statementAsOf = if (supplied == null) current.statementAsOf else
+                            com.example.domain.finance.statementClose(snapshotId, h.optString("statementAsOf")).toString(),
                         investedAmount = h.optDouble("investedAmount", current.investedAmount),
                         contributions = h.optDouble("contributions", current.contributions),
                         withdrawals = h.optDouble("withdrawals", current.withdrawals),

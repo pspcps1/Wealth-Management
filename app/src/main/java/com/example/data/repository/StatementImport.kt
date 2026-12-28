@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.local.entity.*
 import com.example.util.*
 import java.time.YearMonth
+import com.example.domain.finance.statementClose
 
 data class MatchedHolding(val row: ParsedInvestmentHolding, val asset: AssetEntity?)
 data class StatementPlan(val rows: List<MatchedHolding>, val duplicates: Int) {
@@ -44,17 +45,39 @@ fun planStatement(rows: List<ParsedInvestmentHolding>, assets: List<AssetEntity>
     return StatementPlan(unique.values.toList(), rows.size - unique.size)
 }
 
+suspend fun PortfolioRepository.previewStatement(
+    statement: ParsedInvestmentStatement, month: String, owner: String
+): StatementPlan {
+    val plan = planStatement(statement.holdings, getAllAssetsList(), owner)
+    if (plan.rows.none { it.row.rateOnly }) return plan
+    val balances = getValuesBySnapshotList(month).associateBy { it.assetId }
+    return plan.copy(rows = plan.rows.map { match ->
+        if (!match.row.rateOnly) return@map match
+        val saved = requireNotNull(balances[match.asset?.id]) {
+            "No matching balance for ${match.row.name} in $month. Check profile, folio and month."
+        }
+        match.copy(row = match.row.copy(investedAmount = saved.investedAmount, currentValue = saved.value))
+    })
+}
+
 suspend fun PortfolioRepository.importStatement(
     statement: ParsedInvestmentStatement, month: String, owner: String, update: Boolean
 ): InvestmentImportResult = transaction {
     val period = YearMonth.parse(month)
     require(period.year in 1900..2100)
-    val plan = planStatement(statement.holdings, getAllAssetsList(), owner)
+    val plan = previewStatement(statement, month, owner)
     val selected = plan.rows.filter { update || it.asset == null }
     require(selected.isNotEmpty()) { "No new holdings to add." }
     val existing = getValuesBySnapshotList(month).associateBy { it.assetId }
     if (getSnapshotById(month) == null) saveSnapshot(MonthlySnapshotEntity(month, period.year, period.monthValue))
     for ((row, asset) in selected) {
+        val rate = row.xirrPercent
+        val asOf = rate?.let { statementClose(month, statement.statementDate).toString() }
+        if (row.rateOnly) {
+            val saved = existing.getValue(requireNotNull(asset).id)
+            saveAssetValue(saved.copy(statementXirr = requireNotNull(rate), statementAsOf = asOf))
+            continue
+        }
         val label = if (row.categoryId == "mutual_funds") "Folio" else "ISIN"
         val identifier = row.identifier.takeIf { it.isNotBlank() }?.let { "$label: $it" }.orEmpty()
         val assetId = if (asset == null) {
@@ -64,8 +87,8 @@ suspend fun PortfolioRepository.importStatement(
         } else {
             val notes = if (identifier.isNotBlank() && !asset.notes.contains("$label:", true))
                 listOf(asset.notes, identifier).filter(String::isNotBlank).joinToString(" • ") else asset.notes
-            val date = asset.investmentDate.takeIf { it.take(7) <= month }.orEmpty()
-            portfolioDao.updateAsset(asset.copy(notes = notes, investmentDate = date))
+            require(asset.investmentDate.take(7) <= month) { "Statement precedes the purchase date for ${row.name}." }
+            portfolioDao.updateAsset(asset.copy(notes = notes))
             asset.id
         }
         val old = existing[assetId] ?: AssetMonthlyValueEntity(assetId, month, 0.0)
@@ -73,7 +96,8 @@ suspend fun PortfolioRepository.importStatement(
         val units = if (row.units > 0) " [Units: ${row.units}]" else ""
         val cost = if (row.costKnown) row.investedAmount else old.investedAmount.takeIf { it > 0 }
             ?: asset?.initialInvestedAmount?.takeIf { it > 0 } ?: row.investedAmount
-        saveAssetValue(old.copy(value = row.currentValue, investedAmount = cost, notes = (notes + units).trim()))
+        saveAssetValue(old.copy(value = row.currentValue, investedAmount = cost, notes = (notes + units).trim(),
+            statementXirr = rate ?: old.statementXirr, statementAsOf = asOf ?: old.statementAsOf))
     }
     val updated = selected.size - plan.newCount
     InvestmentImportResult(true, "${plan.newCount} added · $updated updated · ${statement.holdings.size - selected.size} skipped",

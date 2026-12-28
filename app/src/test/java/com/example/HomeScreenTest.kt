@@ -263,6 +263,7 @@ class HomeScreenTest {
         ui.onNodeWithTag("nav_item_reports").performScrollTo().performClick()
         waitFor("₹40,76,800")
         ui.onNodeWithText("₹1,05,24,800").assertExists()
+        ui.onNodeWithText("Category · Overall").assertIsDisplayed()
         capture(view, "sample-reports")
         ui.onNodeWithText("Categories").performScrollTo().performClick()
         waitFor("Investment categories")
@@ -276,6 +277,10 @@ class HomeScreenTest {
         ui.onNodeWithText("₹40,76,800").assertDoesNotExist()
         ui.onNodeWithText("₹30,000").assertExists()
         capture(view, "mf-forecast")
+        ui.onNodeWithText("Year by year").performScrollTo()
+        ui.onAllNodesWithText("Continue").onFirst().performScrollTo()
+        capture(view, "mf-comparison")
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         ui.onNodeWithTag("report_category_filter").performScrollTo().performClick()
         ui.onNodeWithTag("report_filter_real_estate").performScrollTo().performClick()
         waitFor("₹62,00,000")
@@ -334,9 +339,29 @@ class HomeScreenTest {
         ui.onNodeWithText("2Y").performClick()
         ui.onAllNodes(hasSetTextAction())[1].performTextReplacement("0")
         ui.onAllNodes(hasSetTextAction())[2].performTextReplacement("500")
-        ui.onNodeWithText("₹36,000").assertExists()
+        ui.onNodeWithText("Stop · holdings only").assertExists()
+        ui.onNodeWithText("Continue · with deposits").assertExists()
+        ui.onAllNodesWithText("₹36,000").onFirst().assertExists()
         ui.onAllNodesWithText("₹1,36,000").onFirst().assertExists()
         ui.onNodeWithText("10Y").performClick()
         ui.onAllNodesWithText("₹2,80,000").onFirst().assertExists()
+    }
+
+    @Test fun suppliedRateShowsEquivalentDateWithoutAPurchaseDate() {
+        val fund = AssetEntity(id=1,categoryId="mutual_funds",name="Index",initialInvestedAmount=100000.0)
+        val value = AssetMonthlyValueEntity(1,"2025-03",110000.0,100000.0,statementXirr=10.0,statementAsOf="2025-03-31")
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme {
+                Column(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
+                    com.example.ui.screens.monthlyupdate.EntryXirr(fund, value.snapshotId,
+                        com.example.ui.screens.monthlyupdate.EntryHistory(), value, statement={}, edit={})
+                }
+            }
+        }
+        ui.onNodeWithText("Approx. investment date · 2024-03-31", substring=true).assertIsDisplayed()
+        ui.onNodeWithText("Edit statement XIRR (%)").assertIsDisplayed()
+        capture(view, "supplied-xirr")
     }
 }

@@ -3,6 +3,7 @@ package com.example.domain.finance
 import com.example.data.local.entity.AssetEntity
 import com.example.data.local.entity.IncomeReceipt
 import com.example.data.local.entity.RecurringCashFlowEntity
+import kotlin.math.pow
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -42,7 +43,8 @@ data class Payout(val asset: AssetEntity, val date: LocalDate, val gross: Double
 /** Contract estimates. Receipts and the balance sheet are deliberately independent. */
 object IncomeSchedule {
     fun payouts(asset: AssetEntity, from: YearMonth, through: YearMonth = from): List<Payout> {
-        if (asset.categoryId == "money_lent" || asset.installmentAmount > 0) return emptyList()
+        val kind = YieldTerms.forCategory(asset.categoryId)
+        if (kind == YieldTerms.NONE || kind == YieldTerms.GOLD && asset.interestRate <= 0) return emptyList()
         val start = runCatching { LocalDate.parse(asset.investmentDate) }.getOrNull() ?: return emptyList()
         val maturity = when {
             asset.maturityDate.isNotBlank() -> runCatching { LocalDate.parse(asset.maturityDate) }.getOrNull() ?: return emptyList()
@@ -50,6 +52,28 @@ object IncomeSchedule {
             else -> null
         }
         if (start > through.atEndOfMonth() || maturity != null && maturity < from.atDay(1)) return emptyList()
+        if (kind == YieldTerms.RD) {
+            if (maturity == null || maturity <= start || maturity > through.atEndOfMonth() ||
+                asset.interestRate !in 0.0..100.0 || asset.installmentAmount !in 0.01..1e15) return emptyList()
+            val interval = frequencyMonths(asset.installmentFrequency).coerceAtLeast(1)
+            val compound = frequencyMonths(asset.compoundingFrequency)
+            val rate = asset.interestRate / 100
+            val months = YearMonth.from(start).until(YearMonth.from(maturity), ChronoUnit.MONTHS)
+            if (months !in 1..1200) return emptyList()
+            var gross = 0.0
+            var principal = 0.0
+            // First instalment at opening, last strictly before the maturity month.
+            for (offset in 0L until months step interval.toLong()) {
+                val paid = start.plusMonths(offset)
+                val years = if (asset.dayCount == "ACT_365") ChronoUnit.DAYS.between(paid, maturity) / 365.0
+                    else (months - offset) / 12.0
+                val growth = if (compound == 0) rate * years
+                    else (1 + rate * compound / 12).pow(years * 12 / compound) - 1
+                principal += asset.installmentAmount
+                gross += asset.installmentAmount * growth
+            }
+            return listOf(Payout(asset, maturity, gross.paise(), principal.paise()))
+        }
         val original = asset.faceValue.takeIf { it > 0 } ?: asset.initialInvestedAmount
         if (original <= 0 || !original.isFinite() || asset.interestRate !in 0.0..100.0) return emptyList()
         val couponStep = frequencyMonths(asset.payoutFrequency)
@@ -109,5 +133,20 @@ object IncomeSchedule {
             lastEvent = date
         }
         return result
+    }
+}
+
+enum class YieldTerms(val title: String) {
+    NONE(""), BOND("Bond coupons & principal"), FD("Fixed deposit interest"),
+    RD("Recurring deposit instalments"), GOLD("Sovereign gold bond coupons");
+
+    companion object {
+        fun forCategory(id: String): YieldTerms = when (id) {
+            "bonds" -> BOND
+            "fixed_deposits", "fd" -> FD
+            "recurring_deposits", "rd" -> RD
+            "digital_gold" -> GOLD
+            else -> NONE
+        }
     }
 }

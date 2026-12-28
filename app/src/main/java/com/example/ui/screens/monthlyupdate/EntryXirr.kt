@@ -26,7 +26,7 @@ data class EntryHistory(
 
 @Composable
 internal fun EntryXirr(asset: AssetEntity, month: String, history: EntryHistory,
-                       row: AssetMonthlyValueEntity?, edit: (() -> Unit)? = null) {
+                       row: AssetMonthlyValueEntity?, statement: (() -> Unit)? = null, edit: (() -> Unit)? = null) {
     val summary = remember(asset, month, row, history) {
         row?.let { history.preview(asset, it) }
     }
@@ -35,18 +35,30 @@ internal fun EntryXirr(asset: AssetEntity, month: String, history: EntryHistory,
         color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val rate = summary?.xirrPercentage
-            Text(if (rate == null) "XIRR  —" else "XIRR  %.2f%% p.a.".format(rate),
-                color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
-            Text(when {
-                summary == null -> "Enter a purchase date, cost and closing value."
-                rate == null -> summary.message
-                else -> "Annualised through $close · ${summary.holdingPeriodFormatted}"
-            }, style = MaterialTheme.typography.bodySmall)
+            val supplied = row?.statementXirr
+            if (row != null && supplied != null) {
+                Text(statementReturnLabel(row.investedAmount, row.value, supplied, statementClose(month, row.statementAsOf)),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
+                Text("Equivalent single purchase. The first SIP may have been earlier.", style = MaterialTheme.typography.bodySmall)
+                if (asset.investmentDate.isNotBlank()) Text("Recorded start · ${asset.investmentDate}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (rate != null || supplied == null) {
+                Text(if (rate == null) "XIRR  —" else "Dated XIRR  %.2f%% p.a.".format(rate),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                Text(when {
+                    summary == null -> "Enter a statement XIRR or the actual purchase date and amounts."
+                    rate == null -> summary.message
+                    else -> "Annualised through $close · ${summary.holdingPeriodFormatted}"
+                }, style = MaterialTheme.typography.bodySmall)
+            }
+            if (statement != null) TextButton(statement, Modifier.fillMaxWidth().testTag("statement_rate_${asset.id}")) {
+                Text(if (supplied == null) "Enter statement XIRR (%)" else "Edit statement XIRR (%)")
+            }
             if (edit != null) {
                 OutlinedButton(edit, Modifier.fillMaxWidth().testTag("entry_trades_${asset.id}")) {
                     Text("SIPs, purchases & redemptions")
                 }
-            } else Text("For multiple purchases, save the opening investment first. Add each month’s dated transactions in Entry.",
+            } else if (supplied == null) Text("For multiple purchases, save the opening investment first. Add each month’s dated transactions in Entry.",
                 style = MaterialTheme.typography.bodySmall)
         }
     }

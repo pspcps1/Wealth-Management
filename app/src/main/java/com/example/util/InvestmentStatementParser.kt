@@ -32,7 +32,8 @@ data class ParsedInvestmentHolding(
     val pnl: Double = 0.0,
     val xirrPercent: Double? = null,
     val investmentDate: String = "",
-    val costKnown: Boolean = true
+    val costKnown: Boolean = true,
+    val rateOnly: Boolean = false
 )
 
 data class ParsedInvestmentStatement(
@@ -163,6 +164,28 @@ object InvestmentStatementParser {
                     }
                 }
 
+                // A numeric 0.5 means 50% only when the cell style actually formats it as a percentage.
+                val percentStyles = mutableSetOf<Int>()
+                zip.getEntry("xl/styles.xml")?.let { styles ->
+                    zip.getInputStream(styles).use { input ->
+                        val parser = XmlPullParserFactory.newInstance().newPullParser()
+                        parser.setInput(input, "UTF-8")
+                        val percentFormats = mutableSetOf("9", "10")
+                        var cellStyles = false
+                        var styleIndex = 0
+                        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                            if (parser.name == "cellXfs") cellStyles = parser.eventType == XmlPullParser.START_TAG
+                            if (parser.eventType != XmlPullParser.START_TAG) continue
+                            val format = parser.getAttributeValue(null, "numFmtId").orEmpty()
+                            if (parser.name == "numFmt" && "%" in parser.getAttributeValue(null, "formatCode").orEmpty())
+                                percentFormats.add(format)
+                            if (cellStyles && parser.name == "xf") {
+                                if (format in percentFormats) percentStyles.add(styleIndex)
+                                styleIndex++
+                            }
+                        }
+                    }
+                }
                 // 2. Read Primary Worksheet (xl/worksheets/sheet1.xml)
                 val sheetEntry = zip.getEntry("xl/worksheets/sheet1.xml")
                     ?: zip.entries().asSequence().firstOrNull { it.name.startsWith("xl/worksheets/sheet") && it.name.endsWith(".xml") }
@@ -177,6 +200,7 @@ object InvestmentStatementParser {
                         var currentRowCells = mutableMapOf<Int, String>()
                         var currentColIndex = 0
                         var currentCellType = ""
+                        var isPercent = false
                         var insideV = false
                         var insideIs = false
                         var insideT = false
@@ -192,6 +216,7 @@ object InvestmentStatementParser {
                                         "c" -> {
                                             val rAttr = parser.getAttributeValue(null, "r") ?: ""
                                             currentColIndex = cellRefToColIndex(rAttr)
+                                            isPercent = parser.getAttributeValue(null, "s")?.toIntOrNull() in percentStyles
                                             currentCellType = parser.getAttributeValue(null, "t") ?: ""
                                         }
                                         "v" -> insideV = true
@@ -211,7 +236,9 @@ object InvestmentStatementParser {
                                         } else {
                                             text
                                         }
-                                        currentRowCells[currentColIndex] = value
+                                        currentRowCells[currentColIndex] = if (isPercent && currentCellType in listOf("", "n"))
+                                            value.toBigDecimalOrNull()?.movePointRight(2)?.toPlainString()?.plus("%") ?: value
+                                        else value
                                     } else if (insideIs && insideT) {
                                         inlineText.append(parser.text)
                                     }
@@ -418,7 +445,7 @@ object InvestmentStatementParser {
                 it == "value" || it == "amount"
             }
             val returnsCol = headerRow.indexOfFirst { it.contains("returns") || it.contains("profit") || it.contains("gain") || it.contains("p&l") || it.contains("pnl") || it.contains("unrealised") }
-            val xirrCol = headerRow.indexOfFirst { it.contains("xirr") || it.contains("cagr") || it.contains("return %") }
+            val xirrCol = headerRow.indexOfFirst { it.contains("xirr") }
 
             for (r in (headerRowIndex + 1) until rows.size) {
                 val row = rows[r]
@@ -433,11 +460,21 @@ object InvestmentStatementParser {
                 val units = if (unitsCol >= 0) cleanNumber(row.getOrNull(unitsCol)) else 0.0
                 val nav = if (navCol >= 0) cleanNumber(row.getOrNull(navCol)) else 0.0
                 if (schemeName.lowercase().trimEnd(':') in setOf("grand total", "total", "sub total", "subtotal")) continue
+                val rawRate = row.getOrNull(xirrCol)?.trim()
+                val xirr = cleanPercentage(rawRate)
+                require(rawRate.isNullOrBlank() || rawRate.uppercase() in setOf("-", "--", "N/A", "NA") ||
+                    (xirr != null && xirr.isFinite() && xirr >= -100)) { "Invalid XIRR in row ${r + 1}." }
+                if (xirrCol >= 0 && currentValCol < 0 && investedCol < 0 && navCol < 0) {
+                    require(xirr != null) { "Missing XIRR in row ${r + 1}." }
+                    holdings.add(ParsedInvestmentHolding(schemeName, "mutual_funds", identifier = folioNo,
+                        xirrPercent = xirr, rateOnly = true))
+                    continue
+                }
                 val amounts = amounts(row, investedCol, currentValCol, returnsCol, units, 0.0, nav, r + 1, headerRow)
                 val invested = amounts.first ?: amounts.second
                 val currentVal = amounts.second
                 val pnl = currentVal - invested
-                val xirr = cleanPercentage(row.getOrNull(xirrCol))
+
 
                 holdings.add(
                     ParsedInvestmentHolding(
@@ -658,8 +695,6 @@ object InvestmentStatementParser {
     fun cleanPercentage(value: String?): Double? {
         if (value == null || value.equals("N/A", ignoreCase = true) || value.isBlank()) return null
         val clean = value.replace("%", "").replace(",", "").trim()
-        val num = clean.toDoubleOrNull() ?: return null
-        // If Excel formatted as decimal (e.g. 0.1408), convert to percent 14.08
-        return if (num > 0.0 && num < 1.0 && !value.contains("%")) num * 100.0 else num
+        return clean.toDoubleOrNull()
     }
 }

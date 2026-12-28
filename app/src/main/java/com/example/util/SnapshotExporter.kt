@@ -173,6 +173,8 @@ object SnapshotExporter {
                 put("name", asset.name)
                 put("status", asset.status)
                 put("investmentDate", asset.investmentDate)
+                v.statementXirr?.let { put("xirrPercent", it) }
+                v.statementAsOf?.let { put("statementAsOf", it) }
                 put("investedAmount", v.investedAmount)
                 put("currentValue", v.value)
                 put("contributions", v.contributions)

@@ -6,6 +6,8 @@ import com.example.data.local.DatabaseInitializer
 import com.example.data.local.entity.*
 import com.example.domain.engine.UnifiedFinancialEngine
 import com.example.domain.finance.IncomeSchedule
+import com.example.domain.finance.YieldTerms
+import com.example.domain.finance.frequencyMonths
 import com.example.domain.finance.countsForReturns
 import com.example.domain.finance.valuationHistory
 import com.example.domain.finance.Capital
@@ -59,7 +61,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
                     notes = notes, isReviewed = prior == null))
                 if (prior != null) {
                     portfolioDao.insertAssetValues(portfolioDao.getValuesBySnapshotList(prior).map {
-                        it.copy(snapshotId = id, contributions = 0.0, withdrawals = 0.0, notes = notes)
+                        it.copy(snapshotId = id, statementAsOf = null, statementXirr = null, contributions = 0.0, withdrawals = 0.0, notes = notes)
                     })
                 }
                 created += id
@@ -124,7 +126,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
      * with RecurringCashFlowEntity so the user never has to enter them twice.
      */
     private suspend fun syncAssetRecurringFlows(asset: AssetEntity) {
-        if (asset.id == 0L || asset.categoryId == "money_lent") return
+        if (asset.id == 0L) return
         val existingFlows = portfolioDao.getAllRecurringCashFlowsList().filter { it.assetId == asset.id }
 
         if (asset.status != "ACTIVE") {
@@ -139,7 +141,11 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
         val dayOfMonth = asset.investmentDate.split("-").getOrNull(2)?.toIntOrNull()?.coerceIn(1, 28) ?: 5
 
         // 1. Recurring Deposit (RD) auto-sync
-        if (asset.categoryId == "rd" || asset.categoryId == "recurring_deposits" || asset.installmentAmount > 0.0) {
+        val kind = YieldTerms.forCategory(asset.categoryId)
+        if (kind != YieldTerms.RD) {
+            existingFlows.filter { it.type == "RD" && it.notes.startsWith("Auto-synced") }
+                .forEach { portfolioDao.deleteRecurringCashFlow(it) }
+        } else {
             val instAmt = if (asset.installmentAmount > 0.0) asset.installmentAmount else asset.initialInvestedAmount
             if (instAmt > 0.0) {
                 val monthlyNorm = when (asset.installmentFrequency.uppercase(Locale.US)) {
@@ -157,8 +163,8 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
                     categoryId = asset.categoryId,
                     assetId = asset.id,
                     monthlyAmount = monthlyNorm,
-                    startMonth = startMonth,
-                    endMonth = endMonth,
+                    startMonth = YearMonth.parse(startMonth).plusMonths(frequencyMonths(asset.installmentFrequency).coerceAtLeast(1).toLong()).toString(),
+                    endMonth = endMonth?.let { YearMonth.parse(it).minusMonths(1).toString() },
                     dayOfMonth = dayOfMonth,
                     isActive = true,
                     notes = "Auto-synced from RD asset",
@@ -175,7 +181,8 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
         }
 
         // 2. Non-Cumulative FD / Bond Interest Payout auto-sync
-        val hasPeriodicInterestPayout = asset.interestRate > 0.0 &&
+        val hasPeriodicInterestPayout = kind in setOf(YieldTerms.FD, YieldTerms.BOND, YieldTerms.GOLD) &&
+            asset.interestRate > 0.0 &&
             asset.payoutFrequency != "NONE" &&
             asset.payoutFrequency != "AT_MATURITY" &&
             (asset.payoutType == "INTEREST_ONLY" || asset.payoutType == "INTEREST_AND_PRINCIPAL")
@@ -201,7 +208,8 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
                 categoryId = asset.categoryId,
                 assetId = asset.id,
                 monthlyAmount = monthlyInterest,
-                startMonth = startMonth,
+                startMonth = asset.firstCouponDate.takeIf { it.isNotBlank() }?.take(7)
+                    ?: YearMonth.parse(startMonth).plusMonths(frequencyMonths(asset.payoutFrequency).toLong()).toString(),
                 endMonth = endMonth,
                 dayOfMonth = dayOfMonth,
                 isActive = true,
@@ -269,6 +277,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
                 investedAmount = baseInv + due,
                 contributions = baseContrib + due,
                 withdrawals = existing?.withdrawals ?: 0.0,
+                statementXirr = existing?.statementXirr, statementAsOf = existing?.statementAsOf,
                 notes = "${existing?.notes ?: ""} $marker".trim()
             )
             portfolioDao.insertAssetValue(updatedVal)

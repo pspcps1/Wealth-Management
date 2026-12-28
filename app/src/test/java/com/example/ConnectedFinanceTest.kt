@@ -113,4 +113,52 @@ class ConnectedFinanceTest {
         assertEquals(10.0,XirrEngine.calculateAggregatedXirr(listOf(result,result),"2024-12-31")!!,.01)
         assertNull(XirrEngine.calculateAssetXirr(asset,rows,emptyList(),end,"2024-12").xirrPercentage)
     }
+
+    @Test fun equivalentDateUsesActual365ForPositiveAndNegativeReturns() {
+        val close = java.time.LocalDate.parse("2025-03-31")
+        assertEquals(close.minusDays(730), equivalentPurchaseDate(10000.0,12100.0,10.0,close))
+        assertEquals(close.minusDays(365), equivalentPurchaseDate(10000.0,9000.0,-10.0,close))
+        assertNull(equivalentPurchaseDate(10000.0,9000.0,10.0,close))
+        assertNull(equivalentPurchaseDate(10000.0,10000.0,0.0,close))
+        assertNull(equivalentPurchaseDate(0.0,10000.0,10.0,close))
+        assertEquals(close,statementClose("2025-03",null,close.plusDays(1)))
+        assertEquals(close.minusDays(10),statementClose("2025-03","2025-03-21",close))
+    }
+
+    @Test fun reportFilterRequiresRecordedInvestmentsForOwnerAndMonth() {
+        val assets = listOf(asset,asset.copy(id=2, categoryId="bonds"),asset.copy(id=3,categoryId="epf"))
+        val rows = listOf(AssetMonthlyValueEntity(1,"2025-02",1.0),
+            AssetMonthlyValueEntity(2,"2025-01",0.0), AssetMonthlyValueEntity(3,"2025-01",100.0),
+            AssetMonthlyValueEntity(4,"2025-01",500.0))
+        val map = com.example.ui.screens.reports.fundedCategories(assets,rows)
+        val state = com.example.ui.screens.reports.ReportsUiState(periodBId="2025-01", firstInvestment=map,
+            categories=listOf(category,category.copy(id="bonds"),category.copy(id="epf",groupType="RETIREMENT")))
+        assertNull(state.activeFilter)
+        assertEquals(listOf("epf"),state.investmentOptions.map { it.id })
+        assertEquals(2,state.copy(periodBId="2025-02").investmentOptions.size)
+    }
+
+    @Test fun decliningMarketShowsBothPathsEveryYear() {
+        val b = InvestmentBucket("mutual_funds","MF",100000.0,80000.0,listOf(rule("SIP",1000.0).copy(endMonth="2025-12")))
+        val plan = Planning(start,listOf(b),0.0,0.0,100000.0,0.0,FireSettings())
+        for (p in plan.project(10,-10.0).drop(1)) {
+            assertEquals(100000 * 0.9.pow(p.year),p.existing,.01)
+            assertEquals(12000.0,p.deposits,.01)
+            assertEquals(p.existing + 1000 * (1 - .9) / (1 - .9.pow(1.0/12)) * .9.pow(p.year - 1),p.value,.01)
+        }
+    }
+
+    @Test fun productSpecificTermsAndRecurringMaturity() {
+        listOf("mutual_funds","indian_stocks","epf","crypto","bank_balance","meal_card","real_estate").forEach {
+            assertEquals(YieldTerms.NONE, YieldTerms.forCategory(it))
+        }
+        val rd = asset.copy(categoryId="recurring_deposits",investmentDate="2024-01-01",maturityDate="2025-01-01",
+            installmentAmount=1000.0,interestRate=12.0,compoundingFrequency="SIMPLE",tdsPercent=10.0)
+        val payout = IncomeSchedule.payouts(rd, YearMonth.of(2025,1)).single()
+        assertEquals(12000.0,payout.principal,.01)
+        assertEquals(780.0,payout.gross,.01)
+        assertEquals(702.0,payout.net,.01)
+        assertTrue(IncomeSchedule.payouts(rd.copy(categoryId="mutual_funds"),YearMonth.of(2025,1)).isEmpty())
+    }
+
 }

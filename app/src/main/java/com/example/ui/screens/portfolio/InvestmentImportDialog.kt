@@ -71,11 +71,11 @@ fun InvestmentImportDialog(
             }
         }
     }
-    LaunchedEffect(owner, statement) {
+    LaunchedEffect(owner, statement, month) {
         plan = null
         val parsed = statement ?: return@LaunchedEffect
         error = null
-        try { plan = withContext(Dispatchers.Default) { viewModel.preview(parsed, owner) } }
+        try { plan = withContext(Dispatchers.Default) { viewModel.preview(parsed, owner, month.trim()) } }
         catch (e: IllegalArgumentException) { error = e.message }
     }
     Sheet(if (success != null) "Import complete" else if (statement == null) "Import investments" else "Review changes",
@@ -99,6 +99,7 @@ fun InvestmentImportDialog(
             val types = InvestmentStatementType.values()
             Choice("Statement type", type.displayName, types.map { it.displayName }) { type = types[it] }
             Hint("Use an XLSX, CSV or TSV file. You can add investments or refresh an existing month. Processing stays on your device.")
+            Hint("Already saved the balances? Upload Scheme Name,Folio,XIRR with rates like 12.5%. A matching month and fund are required.")
             Action("Choose spreadsheet", !busy) { picker.launch(arrayOf("*/*")) }
             OutlinedTextField(pasted, { pasted = it }, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth(),
                 label = { Text("Or paste rows with headers") },
@@ -119,7 +120,7 @@ fun InvestmentImportDialog(
                         Checkbox(update, { update = it }, enabled = !busy)
                         Text("Update existing holdings")
                     }
-                    Hint("Only selected balances and costs will change. Other holdings, contributions and withdrawals are preserved.")
+                    Hint(if (selected.any { it.row.rateOnly }) "XIRR-only rows keep all saved amounts and dates." else "Updates selected values, costs and supplied XIRR. Recorded transactions stay unchanged.")
                 }
                 if (selected.any { !it.row.costKnown }) Hint("Missing costs use the saved cost or, for new holdings, current value.")
                 Metric("Selected value", precise(selected.sumOf { it.row.currentValue }), green)
@@ -138,6 +139,11 @@ fun InvestmentImportDialog(
                 preview.rows.take(count).forEach { (row, asset) ->
                     val action = if (asset == null) "Add" else if (update) "Update" else "Skip"
                     Metric("$action · ${row.name}", precise(row.currentValue))
+                    if (month.period() != null) row.xirrPercent?.let { rate ->
+                        Hint(com.example.domain.finance.statementReturnLabel(row.investedAmount, row.currentValue, rate,
+                            com.example.domain.finance.statementClose(month.trim(), parsed.statementDate)))
+                        Hint("Equivalent single purchase. The first SIP may have been earlier.")
+                    }
                     if (row.identifier.isNotBlank()) Hint("Ending ${row.identifier.takeLast(4)}")
                 }
                 if (count < preview.rows.size) TextButton({ count += 25 }) { Text("Show more") }

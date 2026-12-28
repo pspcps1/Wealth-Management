@@ -30,6 +30,8 @@ data class AssetItemEntry(
     val previousInvested: Double = 0.0,
     val isUpdated: Boolean = false,
     val history: EntryHistory = EntryHistory(),
+    val statementXirr: Double? = null,
+    val statementAsOf: String? = null,
     val existingNotes: String = ""
 ) {
     val isCashAsset: Boolean get() = category.groupType in setOf("CASH", "BENEFIT") || category.id == "bank_balance" || category.id == "cash"
@@ -44,7 +46,7 @@ data class AssetItemEntry(
         val cost = MathExpressionEvaluator.evaluate(enteredInvested) ?: return null
         return AssetMonthlyValueEntity(asset.id, month, value, cost,
             MathExpressionEvaluator.evaluate(contributions) ?: 0.0,
-            MathExpressionEvaluator.evaluate(withdrawals) ?: 0.0)
+            MathExpressionEvaluator.evaluate(withdrawals) ?: 0.0, statementXirr = statementXirr, statementAsOf = statementAsOf)
     }
     val gainLossAmount: Double get() = currentValueDouble - investedAmountDouble
     val returnPercentage: Double? get() = if (investedAmountDouble > 0) ((currentValueDouble - investedAmountDouble) / investedAmountDouble) * 100.0 else null
@@ -242,6 +244,8 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
                 previousValue = prevVal,
                 previousInvested = prevInvested,
                 isUpdated = isUpd,
+                statementXirr = currentVal?.statementXirr,
+                statementAsOf = currentVal?.statementAsOf,
                 existingNotes = currentVal?.notes ?: ""
             )
         }
@@ -447,7 +451,7 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
                         investedAmount = invested,
                         contributions = MathExpressionEvaluator.evaluate(entry.contributions) ?: 0.0,
                         withdrawals = MathExpressionEvaluator.evaluate(entry.withdrawals) ?: 0.0,
-                        notes = preservedNotes
+                        statementXirr = entry.statementXirr, statementAsOf = entry.statementAsOf, notes = preservedNotes
                     )
                 } else if (entry.previousValue > 0) {
                     // Field was left blank: carry forward previous known value so it never becomes zero
@@ -458,7 +462,7 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
                         investedAmount = if (entry.previousInvested > 0) entry.previousInvested else entry.previousValue,
                         contributions = 0.0,
                         withdrawals = 0.0,
-                        notes = preservedNotes
+                        statementXirr = entry.statementXirr, statementAsOf = entry.statementAsOf, notes = preservedNotes
                     )
                 } else null
             }
@@ -530,7 +534,7 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
                 investedAmount = invested,
                 contributions = contrib,
                 withdrawals = withdr,
-                notes = preservedNotes
+                statementXirr = entry.statementXirr, statementAsOf = entry.statementAsOf, notes = preservedNotes
             )
             repository.saveAssetValue(valueEntity)
 
@@ -651,12 +655,14 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
 
     fun saveOrUpdateAsset(
         asset: AssetEntity,
-        currentValue: Double? = null
+        currentValue: Double? = null,
+        statementXirr: Double? = null,
+        statementAsOf: String? = null
     ) {
         viewModelScope.launch {
             val snapId = _uiState.value.selectedSnapshotId
             val defaultDate = if (snapId.isNotBlank()) "$snapId-01" else SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-            val assetToSave = if (asset.investmentDate.isBlank()) asset.copy(investmentDate = defaultDate) else asset
+            val assetToSave = if (asset.investmentDate.isBlank() && asset.categoryId != "mutual_funds") asset.copy(investmentDate = defaultDate) else asset
 
             val assetId = if (assetToSave.id != 0L) {
                 repository.updateAsset(assetToSave)
@@ -682,6 +688,7 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
                         investedAmount = inv,
                         contributions = existingVal?.contributions ?: 0.0,
                         withdrawals = existingVal?.withdrawals ?: 0.0,
+                        statementXirr = statementXirr, statementAsOf = statementAsOf,
                         notes = existingVal?.notes ?: ""
                     )
                 )

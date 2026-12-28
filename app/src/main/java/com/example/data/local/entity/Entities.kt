@@ -70,7 +70,9 @@ data class AssetMonthlyValueEntity(
     val investedAmount: Double = 0.0, // amount invested / principal cost
     val contributions: Double = 0.0,
     val withdrawals: Double = 0.0,
-    val notes: String = ""
+    val notes: String = "",
+    val statementXirr: Double? = null,
+    val statementAsOf: String? = null
 )
 
 @Entity(tableName = "expense_categories")
