@@ -14,6 +14,12 @@ Use the profile switcher on Dashboard, Holdings, Entry, Expenses, Reports, Cards
 
 **More** keeps import, recurring flows, calculators, categories and settings together.
 
+## Monthly money recap
+
+On opening or returning to Dashboard, the app prepares the previous calendar month on the device in the background. A coloured play ring around the avatar indicates an unseen recap. Tap the avatar to play it, or tap the Dashboard title to edit your profile. Switch profiles to replay a different person’s recap. Demo and personal viewing history are separate. The ring needs at least one confirmed balance for the previous month. Carried balances alone do not create a story.
+
+The eight animated 9:16 cards cover assets, changes, allocation, gains since cost, monthly gains, return rankings, passive income and next month’s scheduled savings. Tap the left or right side to navigate, hold to pause, or use the playback controls. Closing the story or leaving the app ends the reveal. **Amounts are visible inside a recap you open**, even if Dashboard is masked. Opening the recap does not change the rest of the app’s privacy setting. Nothing is posted or sent externally.
+
 ## Appearance
 
 Open **More → Settings → Theme colour** to choose Lagoon (the default), Plum or Classic blue. The selection applies immediately to all profiles on the device. Full backups include this preference. Older full backups without a colour choice preserve the current setting.
