@@ -18,7 +18,7 @@ suspend fun PortfolioRepository.recordTrades(row: AssetMonthlyValueEntity, entri
     portfolioDao.removeTrades(row.assetId, row.snapshotId)
     portfolioDao.insertTrades(clean)
     val notes = existing?.notes.orEmpty().removePrefix("Auto-copied from ")
-    saveAssetValue(row.copy(notes = notes,
+    saveAssetValue(row.copy(notes = notes, statementXirr = existing?.statementXirr, statementAsOf = existing?.statementAsOf,
         contributions = clean.sumOf { it.amount.coerceAtLeast(0.0) }.paise(),
         withdrawals = clean.sumOf { (-it.amount).coerceAtLeast(0.0) }.paise()))
 }

@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.AssetEntity
 import com.example.data.local.entity.AssetMonthlyValueEntity
 import com.example.domain.finance.countsForReturns
+import com.example.domain.finance.statementClose
 import com.example.ui.screens.portfolio.TradeEditor
 import com.example.ui.components.CurrencyFormatter
 import com.example.util.GoalTagHelper
@@ -938,7 +939,9 @@ fun MonthlyUpdateScreen(
 
                                             if (entry.category.countsForReturns() && state.selectedSnapshotId.isNotEmpty()) {
                                                 EntryXirr(entry.asset, state.selectedSnapshotId, entry.history,
-                                                    entry.draft(state.selectedSnapshotId)) { tradeAssetId = entry.asset.id }
+                                                    entry.draft(state.selectedSnapshotId),
+                                                    statement = if (entry.asset.categoryId == "mutual_funds") ({ assetToEdit = entry.asset }) else null
+                                                ) { tradeAssetId = entry.asset.id }
                                             }
 
                                             // Capital Flows (Contributions & Withdrawals) toggle & Individual Save Button Row
@@ -1248,6 +1251,14 @@ fun MonthlyUpdateScreen(
                 else existingEntry?.enteredInvested ?: ""
             )
         }
+        var rateText by remember(editingAsset, state.selectedSnapshotId) {
+            mutableStateOf(existingEntry?.statementXirr?.toString().orEmpty())
+        }
+        val fundSelected = selectedCatId == "mutual_funds"
+        val statementRate = if (fundSelected) rateText.trim().removeSuffix("%").toDoubleOrNull() else null
+        val statementDate = statementRate?.let {
+            statementClose(state.selectedSnapshotId, existingEntry?.statementAsOf).toString()
+        }
         var expandAdvancedYield by remember(editingAsset) {
             mutableStateOf(
                 (editingAsset != null && (editingAsset.interestRate > 0 || editingAsset.installmentAmount > 0 || editingAsset.payoutFrequency != "NONE" || editingAsset.maturityDate.isNotEmpty()))
@@ -1301,8 +1312,10 @@ fun MonthlyUpdateScreen(
         val end = runCatching { LocalDate.parse(assetMaturityDate) }.getOrNull()
         val coupon = runCatching { LocalDate.parse(first) }.getOrNull()
         val validTerms = start != null && (selectedCatId != "mutual_funds" ||
-            (assetInvestmentDate.isNotBlank() && start <= LocalDate.now() &&
-                start.toString().take(7) <= state.selectedSnapshotId && (MathExpressionEvaluator.evaluate(initialInvested) ?: 0.0) > 0)) && (end == null && assetMaturityDate.isBlank() || end != null && end > start) &&
+            ((rateText.isBlank() || statementRate != null && statementRate.isFinite() && statementRate >= -100) &&
+                (assetInvestmentDate.isBlank() || start <= LocalDate.now() && start.toString().take(7) <= state.selectedSnapshotId) &&
+                (MathExpressionEvaluator.evaluate(initialInvested) ?: 0.0) > 0 &&
+                (statementRate == null || MathExpressionEvaluator.evaluate(initialAmount) != null))) && (end == null && assetMaturityDate.isBlank() || end != null && end > start) &&
             (!periodic || first.isBlank() || coupon != null && coupon > start && (end == null || coupon <= end)) &&
             listOf(withholding, assetInterestRate, assetPrincipalPayoutPercent).all { (it.amount() ?: -1.0) in 0.0..100.0 } &&
             face.amount() != null
@@ -1572,7 +1585,7 @@ fun MonthlyUpdateScreen(
                                         initialAmount = newInv
                                     }
                                 },
-                                label = if (isMoneyLentCat) "Principal Amount Given (₹)" else if (selectedCatId == "mutual_funds") "Opening purchase (₹) *" else "Invested Amount",
+                                label = if (isMoneyLentCat) "Principal Amount Given (₹)" else if (fundSelected) "Invested amount (₹) *" else "Invested Amount",
                                 placeholder = "e.g. 40000 + 10000",
                                 testTag = "input_modal_invested_amount",
                                 modifier = Modifier.fillMaxWidth()
@@ -1580,7 +1593,12 @@ fun MonthlyUpdateScreen(
                         }
                     }
 
-                    // Purchase / Investment Date (Supports typing and DatePicker popup)
+                    if (fundSelected) {
+                        OutlinedTextField(rateText, { rateText = it }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("input_statement_xirr"),
+                            label = { Text("Statement XIRR (%)") }, placeholder = { Text("e.g. 12.5 or -4.2") })
+                        Hint("Leave the purchase date blank for an estimate. Enter the annual rate shown by your fund.")
+                    }
                     DateFieldWithPicker(
                         value = assetInvestmentDate,
                         onValueChange = { newDate ->
@@ -1591,7 +1609,7 @@ fun MonthlyUpdateScreen(
                                 if (computed.isNotEmpty()) assetMaturityDate = computed
                             }
                         },
-                        label = if (isMoneyLentCat) "Date Money Given" else "Investment / Start Date",
+                        label = if (isMoneyLentCat) "Date Money Given" else if (fundSelected) "Actual purchase date (optional)" else "Investment / Start Date",
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -1602,8 +1620,11 @@ fun MonthlyUpdateScreen(
                             .copy(investmentDate = assetInvestmentDate, initialInvestedAmount = cost ?: 0.0)
                         val draft = existingEntry?.draft(state.selectedSnapshotId)
                         EntryXirr(fund, state.selectedSnapshotId, existingEntry?.history ?: EntryHistory(),
-                            if (cost == null || cost <= 0 || value == null || assetInvestmentDate.isBlank()) null
-                            else draft?.copy(value = value) ?: AssetMonthlyValueEntity(fund.id, state.selectedSnapshotId, value, cost))
+                            if (cost == null || cost <= 0 || value == null) null
+                            else (draft ?: AssetMonthlyValueEntity(fund.id, state.selectedSnapshotId, value, cost))
+                                .copy(value = value, investedAmount = if (draft != null &&
+                                    (draft.investedAmount != editingAsset?.initialInvestedAmount || existingEntry?.history?.trades?.isNotEmpty() == true))
+                                    draft.investedAmount else cost, statementXirr = statementRate, statementAsOf = statementDate))
                     }
                     if (isMoneyLentCat) {
                         // Dedicated Money Given / Lending Terms Card (With or Without Interest & Tenure)
@@ -2136,7 +2157,7 @@ fun MonthlyUpdateScreen(
                                     val selectedCat = state.categories.firstOrNull { it.id == selectedCatId }
                                     val isBankOrCash = selectedCat?.groupType in setOf("CASH", "BENEFIT") || selectedCatId == "bank_balance" || selectedCatId == "cash"
                                     val investedDbl = if (isBankOrCash) (valDbl ?: 0.0) else (enteredInvDbl ?: valDbl ?: 0.0)
-                                    val finalInvestDate = assetInvestmentDate.trim().ifEmpty { defaultStartDate }
+                                    val finalInvestDate = assetInvestmentDate.trim().ifEmpty { if (fundSelected) "" else defaultStartDate }
                                     val rateDbl = if (isMoneyLentCat && !isWithInterest) 0.0 else (assetInterestRate.amount() ?: 0.0)
                                     val tenureInt = assetTenureMonths.toIntOrNull() ?: 0
                                     val prinDbl = if (periodic) assetPrincipalPayoutPercent.amount() ?: 0.0 else 0.0
@@ -2161,7 +2182,7 @@ fun MonthlyUpdateScreen(
                                         installmentAmount = instDbl, installmentFrequency = assetInstallmentFrequency
                                     )
 
-                                    viewModel.saveOrUpdateAsset(assetToSave, valDbl)
+                                    viewModel.saveOrUpdateAsset(assetToSave, valDbl, statementRate, statementDate)
                                     showAddAssetDialog = false
                                     assetToEdit = null
                                 }

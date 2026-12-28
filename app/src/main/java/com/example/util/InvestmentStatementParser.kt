@@ -32,7 +32,8 @@ data class ParsedInvestmentHolding(
     val pnl: Double = 0.0,
     val xirrPercent: Double? = null,
     val investmentDate: String = "",
-    val costKnown: Boolean = true
+    val costKnown: Boolean = true,
+    val rateOnly: Boolean = false
 )
 
 data class ParsedInvestmentStatement(
@@ -418,7 +419,7 @@ object InvestmentStatementParser {
                 it == "value" || it == "amount"
             }
             val returnsCol = headerRow.indexOfFirst { it.contains("returns") || it.contains("profit") || it.contains("gain") || it.contains("p&l") || it.contains("pnl") || it.contains("unrealised") }
-            val xirrCol = headerRow.indexOfFirst { it.contains("xirr") || it.contains("cagr") || it.contains("return %") }
+            val xirrCol = headerRow.indexOfFirst { it.contains("xirr") }
 
             for (r in (headerRowIndex + 1) until rows.size) {
                 val row = rows[r]
@@ -433,11 +434,21 @@ object InvestmentStatementParser {
                 val units = if (unitsCol >= 0) cleanNumber(row.getOrNull(unitsCol)) else 0.0
                 val nav = if (navCol >= 0) cleanNumber(row.getOrNull(navCol)) else 0.0
                 if (schemeName.lowercase().trimEnd(':') in setOf("grand total", "total", "sub total", "subtotal")) continue
+                val rawRate = row.getOrNull(xirrCol)?.trim()
+                val xirr = cleanPercentage(rawRate)
+                require(rawRate.isNullOrBlank() || rawRate.uppercase() in setOf("-", "--", "N/A", "NA") ||
+                    (xirr != null && xirr.isFinite() && xirr >= -100)) { "Invalid XIRR in row ${r + 1}." }
+                if (xirrCol >= 0 && currentValCol < 0 && investedCol < 0 && navCol < 0) {
+                    require(xirr != null) { "Missing XIRR in row ${r + 1}." }
+                    holdings.add(ParsedInvestmentHolding(schemeName, "mutual_funds", identifier = folioNo,
+                        xirrPercent = xirr, rateOnly = true))
+                    continue
+                }
                 val amounts = amounts(row, investedCol, currentValCol, returnsCol, units, 0.0, nav, r + 1, headerRow)
                 val invested = amounts.first ?: amounts.second
                 val currentVal = amounts.second
                 val pnl = currentVal - invested
-                val xirr = cleanPercentage(row.getOrNull(xirrCol))
+
 
                 holdings.add(
                     ParsedInvestmentHolding(

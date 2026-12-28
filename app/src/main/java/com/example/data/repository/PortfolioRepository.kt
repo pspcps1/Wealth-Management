@@ -59,7 +59,7 @@ class PortfolioRepository(internal val db: AppDatabase, private val ownerId: Str
                     notes = notes, isReviewed = prior == null))
                 if (prior != null) {
                     portfolioDao.insertAssetValues(portfolioDao.getValuesBySnapshotList(prior).map {
-                        it.copy(snapshotId = id, contributions = 0.0, withdrawals = 0.0, notes = notes)
+                        it.copy(snapshotId = id, statementAsOf = null, statementXirr = null, contributions = 0.0, withdrawals = 0.0, notes = notes)
                     })
                 }
                 created += id

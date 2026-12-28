@@ -12,6 +12,9 @@ import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.MonthlySnapshotEntity
 import com.example.data.repository.PortfolioRepository
 import com.example.data.repository.recordTrades
+import com.example.data.repository.previewStatement
+import com.example.domain.finance.statementClose
+import com.example.domain.finance.statementReturnLabel
 import com.example.data.local.entity.InvestmentTrade
 import com.example.data.repository.importStatement
 import com.example.data.repository.planStatement
@@ -45,7 +48,8 @@ data class AssetWithHolding(
     val returnPercentage: Double? = if (investedAmount > 0) ((currentValue - investedAmount) / investedAmount) * 100.0 else null,
     val growthPercentage: Double? = null,
     val performance: Performance? = null,
-    val xirrSummary: AssetXirrSummary? = null
+    val xirrSummary: AssetXirrSummary? = null,
+    val statementReturn: String? = null
 )
 
 data class PortfolioUiState(
@@ -171,6 +175,10 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
                 returnPercentage = if (effectiveInvested > 0) ((curVal - effectiveInvested) / effectiveInvested) * 100.0 else null,
                 performance = performanceRow,
                 growthPercentage = performanceRow?.percent,
+                statementReturn = histVals.find { it.snapshotId == snapshotId }?.let { row ->
+                    row.statementXirr?.let { statementReturnLabel(row.investedAmount, row.value, it,
+                        statementClose(snapshotId, row.statementAsOf)) }
+                },
                 xirrSummary = xirrSummary.takeIf { cat.countsForReturns() }
             )
         }
@@ -335,8 +343,8 @@ class PortfolioViewModel @JvmOverloads constructor(application: Application, pri
         }
     }
 
-    suspend fun preview(statement: ParsedInvestmentStatement, owner: String) =
-        planStatement(statement.holdings, repository.getAllAssetsList(), owner)
+    suspend fun preview(statement: ParsedInvestmentStatement, owner: String, month: String) =
+        repository.previewStatement(statement, month, owner)
 
     suspend fun importInvestmentStatement(
         statement: ParsedInvestmentStatement, month: String, owner: String, update: Boolean
