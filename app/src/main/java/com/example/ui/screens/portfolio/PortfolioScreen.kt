@@ -791,7 +791,7 @@ fun PortfolioScreen(
                             editing = holding
                             selectedHoldingDetails = null
                         }, enabled = !CurrencyFormatter.isMasked) { Text("Dated trades & XIRR") }
-                        holding.statementReturn?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        if (!CurrencyFormatter.isMasked) holding.statementReturn?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         if (holding.xirrSummary?.isValid == false && holding.statementReturn == null)
                             Text(holding.xirrSummary.message, style = MaterialTheme.typography.bodySmall)
                     }

@@ -35,6 +35,7 @@ import com.example.data.local.entity.AssetEntity
 import com.example.data.local.entity.AssetMonthlyValueEntity
 import com.example.domain.finance.countsForReturns
 import com.example.domain.finance.statementClose
+import com.example.domain.finance.YieldTerms
 import com.example.ui.screens.portfolio.TradeEditor
 import com.example.ui.components.CurrencyFormatter
 import com.example.util.GoalTagHelper
@@ -1259,44 +1260,44 @@ fun MonthlyUpdateScreen(
         val statementDate = statementRate?.let {
             statementClose(state.selectedSnapshotId, existingEntry?.statementAsOf).toString()
         }
-        var expandAdvancedYield by remember(editingAsset) {
-            mutableStateOf(
-                (editingAsset != null && (editingAsset.interestRate > 0 || editingAsset.installmentAmount > 0 || editingAsset.payoutFrequency != "NONE" || editingAsset.maturityDate.isNotEmpty()))
-            )
+        var owner by remember(editingAsset) { mutableStateOf(editingAsset?.ownerId ?: person?.id ?: "self") }
+        val terms = editingAsset?.takeIf { it.categoryId == selectedCatId }
+        val kind = YieldTerms.forCategory(selectedCatId)
+        val isRecurringDeposit = kind == YieldTerms.RD
+        val bond = kind == YieldTerms.BOND
+        var goldBond by remember(editingAsset, selectedCatId) {
+            mutableStateOf(kind == YieldTerms.GOLD && (terms?.interestRate ?: 0.0) > 0)
         }
-        var assetInterestRate by remember(editingAsset) {
-            mutableStateOf(if (editingAsset != null && editingAsset.interestRate > 0) editingAsset.interestRate.toString() else "")
+        val hasYield = kind != YieldTerms.NONE && (kind != YieldTerms.GOLD || goldBond)
+        var assetInterestRate by remember(editingAsset, selectedCatId) {
+            mutableStateOf(if (terms != null && terms.interestRate > 0) terms.interestRate.toString() else "")
         }
-        var assetTenureMonths by remember(editingAsset) {
-            mutableStateOf(if (editingAsset != null && editingAsset.tenureMonths > 0) editingAsset.tenureMonths.toString() else "")
+        var assetTenureMonths by remember(editingAsset, selectedCatId) {
+            mutableStateOf(if (terms != null && terms.tenureMonths > 0) terms.tenureMonths.toString() else "")
         }
         var isWithInterest by remember(editingAsset, selectedCatId) {
-            mutableStateOf((editingAsset?.interestRate ?: 0.0) > 0.0)
+            mutableStateOf((terms?.interestRate ?: 0.0) > 0.0)
         }
-        var assetPayoutFrequency by remember(editingAsset) {
-            mutableStateOf(editingAsset?.payoutFrequency ?: "NONE")
+        var assetPayoutFrequency by remember(editingAsset, selectedCatId) {
+            mutableStateOf(terms?.payoutFrequency ?: "NONE")
         }
-        var owner by remember(editingAsset) { mutableStateOf(editingAsset?.ownerId ?: person?.id ?: "self") }
-        var face by remember(editingAsset) { mutableStateOf(editingAsset?.faceValue?.input().orEmpty()) }
-        var first by remember(editingAsset) { mutableStateOf(editingAsset?.firstCouponDate.orEmpty()) }
-        var withholding by remember(editingAsset) { mutableStateOf(editingAsset?.tdsPercent?.input().orEmpty()) }
-        var dayCount by remember(editingAsset) { mutableStateOf(editingAsset?.dayCount ?: "PERIODIC") }
-        var compound by remember(editingAsset) { mutableStateOf(editingAsset?.compoundingFrequency ?: "QUARTERLY") }
-        var repayments by remember(editingAsset) { mutableStateOf(editingAsset?.principalPayoutFrequency ?: "QUARTERLY") }
-        var assetPrincipalPayoutPercent by remember(editingAsset) {
-            mutableStateOf(if (editingAsset != null && editingAsset.principalPayoutPercent > 0) editingAsset.principalPayoutPercent.toString() else "")
+        var face by remember(editingAsset, selectedCatId) { mutableStateOf(terms?.faceValue?.input().orEmpty()) }
+        var first by remember(editingAsset, selectedCatId) { mutableStateOf(terms?.firstCouponDate.orEmpty()) }
+        var withholding by remember(editingAsset, selectedCatId) { mutableStateOf(terms?.tdsPercent?.input().orEmpty()) }
+        var dayCount by remember(editingAsset, selectedCatId) { mutableStateOf(terms?.dayCount ?: "PERIODIC") }
+        var compound by remember(editingAsset, selectedCatId) { mutableStateOf(terms?.compoundingFrequency ?: "QUARTERLY") }
+        var repayments by remember(editingAsset, selectedCatId) { mutableStateOf(terms?.principalPayoutFrequency ?: "QUARTERLY") }
+        var assetPrincipalPayoutPercent by remember(editingAsset, selectedCatId) {
+            mutableStateOf(if (terms != null && terms.principalPayoutPercent > 0) terms.principalPayoutPercent.toString() else "")
         }
-        var isRecurringDeposit by remember(editingAsset) {
-            mutableStateOf(editingAsset?.installmentAmount != null && editingAsset.installmentAmount > 0)
+        var assetInstallmentAmount by remember(editingAsset, selectedCatId) {
+            mutableStateOf(if (terms != null && terms.installmentAmount > 0) terms.installmentAmount.input() else "")
         }
-        var assetInstallmentAmount by remember(editingAsset) {
-            mutableStateOf(if (editingAsset != null && editingAsset.installmentAmount > 0) editingAsset.installmentAmount.toLong().toString() else "")
+        var assetInstallmentFrequency by remember(editingAsset, selectedCatId) {
+            mutableStateOf(terms?.installmentFrequency?.ifEmpty { "MONTHLY" } ?: "MONTHLY")
         }
-        var assetInstallmentFrequency by remember(editingAsset) {
-            mutableStateOf(editingAsset?.installmentFrequency?.ifEmpty { "MONTHLY" } ?: "MONTHLY")
-        }
-        var assetMaturityDate by remember(editingAsset) {
-            mutableStateOf(editingAsset?.maturityDate ?: "")
+        var assetMaturityDate by remember(editingAsset, selectedCatId) {
+            mutableStateOf(terms?.maturityDate ?: "")
         }
         var selectedGoalId by remember(editingAsset) {
             mutableStateOf(GoalTagHelper.extractExplicitGoalId(editingAsset?.notes ?: "") ?: "AUTO")
@@ -1307,7 +1308,13 @@ fun MonthlyUpdateScreen(
 
         val isMoneyLentCat = selectedCatId == "money_lent"
 
-        val periodic = assetPayoutFrequency !in listOf("NONE", "AT_MATURITY")
+        val frequency = when {
+            !hasYield -> "NONE"
+            isRecurringDeposit || kind == YieldTerms.FD && assetPayoutFrequency == "NONE" -> "AT_MATURITY"
+            goldBond -> "HALF_YEARLY"
+            else -> assetPayoutFrequency
+        }
+        val periodic = frequency !in listOf("NONE", "AT_MATURITY")
         val start = runCatching { LocalDate.parse(assetInvestmentDate.ifBlank { defaultStartDate }) }.getOrNull()
         val end = runCatching { LocalDate.parse(assetMaturityDate) }.getOrNull()
         val coupon = runCatching { LocalDate.parse(first) }.getOrNull()
@@ -1315,10 +1322,15 @@ fun MonthlyUpdateScreen(
             ((rateText.isBlank() || statementRate != null && statementRate.isFinite() && statementRate >= -100) &&
                 (assetInvestmentDate.isBlank() || start <= LocalDate.now() && start.toString().take(7) <= state.selectedSnapshotId) &&
                 (MathExpressionEvaluator.evaluate(initialInvested) ?: 0.0) > 0 &&
-                (statementRate == null || MathExpressionEvaluator.evaluate(initialAmount) != null))) && (end == null && assetMaturityDate.isBlank() || end != null && end > start) &&
+                (statementRate == null || MathExpressionEvaluator.evaluate(initialAmount) != null))) &&
+            (!(hasYield || isMoneyLentCat) || assetMaturityDate.isBlank() || end != null && end > start) &&
+            (!isRecurringDeposit || (MathExpressionEvaluator.evaluate(assetInstallmentAmount) ?: 0.0) in 0.01..1e15 &&
+                (end == null || end.toString().take(7) > start.toString().take(7))) &&
             (!periodic || first.isBlank() || coupon != null && coupon > start && (end == null || coupon <= end)) &&
-            listOf(withholding, assetInterestRate, assetPrincipalPayoutPercent).all { (it.amount() ?: -1.0) in 0.0..100.0 } &&
-            face.amount() != null
+            (!hasYield && !isMoneyLentCat || (assetInterestRate.amount() ?: -1.0) in 0.0..100.0) &&
+            (!hasYield || (withholding.amount() ?: -1.0) in 0.0..100.0) &&
+            (!bond || !periodic || (assetPrincipalPayoutPercent.amount() ?: -1.0) in 0.0..100.0) &&
+            (!(bond || goldBond) || (face.amount() ?: -1.0) in 0.0..1e15)
 
         fun computeExpectedReturnDate(startDateStr: String, months: Int): String {
             if (months <= 0) return ""
@@ -1687,7 +1699,6 @@ fun MonthlyUpdateScreen(
                                         selected = isWithInterest,
                                         onClick = {
                                             isWithInterest = true
-                                            if (assetInterestRate.isBlank()) assetInterestRate = "12"
                                         },
                                         label = {
                                             Text(
@@ -1855,186 +1866,78 @@ fun MonthlyUpdateScreen(
                             }
                         }
                     } else {
-                        // Advanced Yield & Fixed Income Section (Expandable)
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { expandAdvancedYield = !expandAdvancedYield },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Percent,
-                                            contentDescription = null,
-                                            tint = HighDensityPrimary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = "Interest, RD & Payout Options",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = HighDensityTextPrimary
-                                        )
+                        if (kind == YieldTerms.GOLD) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Sovereign Gold Bond", Modifier.weight(1f))
+                                Switch(goldBond, { goldBond = it })
+                            }
+                        }
+                        if (hasYield) {
+                            Surface(Modifier.fillMaxWidth().testTag("yield_${kind.name}"),
+                                shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(kind.title, style = MaterialTheme.typography.titleMedium, color = HighDensityPrimary)
+                                    val intervals = listOf("MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUALLY")
+                                    val names = listOf("Monthly", "Quarterly", "Half-yearly", "Annual")
+                                    if (isRecurringDeposit) {
+                                        MathAmountTextField(value = assetInstallmentAmount,
+                                            onValueChange = { assetInstallmentAmount = it },
+                                            label = "Instalment (₹) *", modifier = Modifier.fillMaxWidth())
+                                        Choice("Deposit every", names[intervals.indexOf(assetInstallmentFrequency).coerceAtLeast(0)], names) {
+                                            assetInstallmentFrequency = intervals[it]
+                                        }
+                                        Hint("The first instalment is part of the opening balance. Later instalments feed recurring investments until maturity.")
                                     }
-                                    Icon(
-                                        imageVector = if (expandAdvancedYield) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Toggle",
-                                        tint = HighDensityTextSecondary
-                                    )
-                                }
-
-                                if (expandAdvancedYield) {
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        // Interest Rate
-                                        OutlinedTextField(
-                                            value = assetInterestRate,
-                                            onValueChange = { assetInterestRate = it },
-                                            label = { Text("Interest Rate (% p.a.)") },
-                                            suffix = { Text("%") },
-                                            placeholder = { Text("e.g. 7.5") },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            modifier = Modifier.fillMaxWidth(),
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(8.dp)
-                                        )
-
-                                        val intervals = listOf("MONTHLY", "QUARTERLY", "HALF_YEARLY", "ANNUALLY")
-                                        val names = listOf("Monthly", "Quarterly", "Half-yearly", "Annual")
-                                        val frequencies = listOf("NONE") + intervals
-                                        val labels = listOf("At maturity") + names
-                                        Choice("Coupon payment", labels[frequencies.indexOf(assetPayoutFrequency).coerceAtLeast(0)], labels) {
-                                            assetPayoutFrequency = frequencies[it]
-                                        }
+                                    Amount(if (bond || goldBond) "Annual coupon (%)" else "Annual interest (%)", assetInterestRate) { assetInterestRate = it }
+                                    if (bond || goldBond) {
                                         Amount("Total face value (₹, optional)", face) { face = it }
-                                        Hint("Leave blank to use the initial investment. A bond bought at a premium or discount pays interest on face value.")
-                                        Amount("Estimated TDS (%)", withholding) { withholding = it }
-                                        if (periodic) {
-                                            DateFieldWithPicker(first, { first = it }, "First coupon date (optional)", modifier = Modifier.fillMaxWidth())
-                                            Hint("Defaults to one full period after purchase. Equal coupons assume a full first coupon. Actual/365 uses days held.")
-                                            Amount("Principal repaid per instalment (%)", assetPrincipalPayoutPercent) { assetPrincipalPayoutPercent = it }
-                                            if ((assetPrincipalPayoutPercent.amount() ?: 0.0) > 0) {
-                                                Choice("Repay principal every", names[intervals.indexOf(repayments).coerceAtLeast(0)], names) {
-                                                    repayments = intervals[it]
-                                                }
-                                                Hint("Percentage of original face value, starting one interval after purchase. Remaining principal is due at maturity.")
-                                            }
-                                        } else {
-                                            val options = listOf("Simple interest") + names
-                                            val keys = listOf("SIMPLE") + intervals
-                                            Choice("Compounding", options[keys.indexOf(compound).coerceAtLeast(0)], options) {
-                                                compound = keys[it]
-                                            }
+                                        Hint("Coupons use face value. Leave blank to use purchase cost.")
+                                    }
+                                    if (bond || kind == YieldTerms.FD) {
+                                        val keys = listOf("AT_MATURITY") + intervals
+                                        val options = listOf("At maturity") + names
+                                        Choice(if (bond) "Coupon payment" else "Interest payment",
+                                            options[keys.indexOf(frequency).coerceAtLeast(0)], options) {
+                                            assetPayoutFrequency = keys[it]
                                         }
+                                    }
+                                    if (goldBond) Hint("Semi-annual coupons. Gold redemption value depends on the price at maturity.")
+                                    DateFieldWithPicker(assetMaturityDate, { assetMaturityDate = it }, "Maturity date", modifier = Modifier.fillMaxWidth())
+                                    if (periodic) {
+                                        DateFieldWithPicker(first, { first = it }, "First payment date (optional)", modifier = Modifier.fillMaxWidth())
+                                        Hint("Leave blank to start one full period after purchase.")
+                                    } else {
+                                        val options = listOf("Simple interest") + names
+                                        val keys = listOf("SIMPLE") + intervals
+                                        Choice("Compounding", options[keys.indexOf(compound).coerceAtLeast(0)], options) { compound = keys[it] }
+                                        if (end == null) Hint("Add maturity to see the final payment in Income.")
+                                    }
+                                    if (bond && periodic) {
+                                        Amount("Principal per repayment (%)", assetPrincipalPayoutPercent) { assetPrincipalPayoutPercent = it }
+                                        if ((assetPrincipalPayoutPercent.amount() ?: 0.0) > 0) {
+                                            Choice("Principal repayment", names[intervals.indexOf(repayments).coerceAtLeast(0)], names) {
+                                                repayments = intervals[it]
+                                            }
+                                        } else Hint("Leave blank for full principal at maturity.")
+                                    }
+                                    if (!isRecurringDeposit) {
                                         val bases = listOf("Equal periods", "Actual days / 365")
                                         Choice("Interest basis", bases[if (dayCount == "ACT_365") 1 else 0], bases) {
                                             dayCount = if (it == 1) "ACT_365" else "PERIODIC"
                                         }
-                                        Hint("See scheduled bond and FD payouts in Home → Income. No automatic bank entry is made.")
-
-                                        // Recurring Deposit (RD) Checkbox
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { isRecurringDeposit = !isRecurringDeposit }
-                                                .padding(vertical = 4.dp)
-                                        ) {
-                                            Checkbox(
-                                                checked = isRecurringDeposit,
-                                                onCheckedChange = { isRecurringDeposit = it }
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = "Recurring Deposit (RD) / Periodic Installment",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-
-                                        if (isRecurringDeposit) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                MathAmountTextField(
-                                                    value = assetInstallmentAmount,
-                                                    onValueChange = { assetInstallmentAmount = it },
-                                                    label = "Installment (₹)",
-                                                    placeholder = "5000",
-                                                    modifier = Modifier.weight(1f),
-                                                    shape = RoundedCornerShape(8.dp)
-                                                )
-
-                                                var instFreqExpanded by remember { mutableStateOf(false) }
-                                                Box(modifier = Modifier.weight(1f)) {
-                                                    OutlinedTextField(
-                                                        value = assetInstallmentFrequency,
-                                                        onValueChange = {},
-                                                        readOnly = true,
-                                                        label = { Text("Frequency") },
-                                                        trailingIcon = {
-                                                            Icon(
-                                                                imageVector = if (instFreqExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                                                                contentDescription = null,
-                                                                tint = HighDensityTextPrimary
-                                                            )
-                                                        },
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        shape = RoundedCornerShape(8.dp)
-                                                    )
-
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .matchParentSize()
-                                                            .clip(RoundedCornerShape(8.dp))
-                                                            .clickable { instFreqExpanded = true }
-                                                    )
-
-                                                    DropdownMenu(
-                                                        expanded = instFreqExpanded,
-                                                        onDismissRequest = { instFreqExpanded = false }
-                                                    ) {
-                                                        listOf("MONTHLY", "QUARTERLY").forEach { freq ->
-                                                            DropdownMenuItem(
-                                                                text = { Text(freq) },
-                                                                onClick = {
-                                                                    assetInstallmentFrequency = freq
-                                                                    instFreqExpanded = false
-                                                                }
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // Maturity Date (Supports typing and DatePicker popup)
-                                        DateFieldWithPicker(
-                                            value = assetMaturityDate,
-                                            onValueChange = { assetMaturityDate = it },
-                                            label = "Maturity Date",
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(8.dp)
-                                        )
                                     }
+                                    Amount("Estimated TDS on interest (%)", withholding) { withholding = it }
+                                    Hint("See estimates in Income. Confirm actual receipts separately.")
                                 }
                             }
                         }
                     }
-
-                    if (!validTerms) Hint("Check the dates and enter percentages between 0 and 100. Maturity and first coupon must follow the start date.", Color.Red)
+                    if (!validTerms) Hint(when {
+                        fundSelected -> "Enter a positive invested amount. Check the current value, XIRR and any recorded purchase date."
+                        isRecurringDeposit -> "Enter a positive instalment, valid dates and rates from 0 to 100%."
+                        else -> "Check dates and rates. Maturity and first payment must follow the start date."
+                    }, MaterialTheme.colorScheme.error)
                     // Financial Goal Tagging Section (for non-Money Lent assets)
                     if (!isMoneyLentCat) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2158,9 +2061,9 @@ fun MonthlyUpdateScreen(
                                     val isBankOrCash = selectedCat?.groupType in setOf("CASH", "BENEFIT") || selectedCatId == "bank_balance" || selectedCatId == "cash"
                                     val investedDbl = if (isBankOrCash) (valDbl ?: 0.0) else (enteredInvDbl ?: valDbl ?: 0.0)
                                     val finalInvestDate = assetInvestmentDate.trim().ifEmpty { if (fundSelected) "" else defaultStartDate }
-                                    val rateDbl = if (isMoneyLentCat && !isWithInterest) 0.0 else (assetInterestRate.amount() ?: 0.0)
+                                    val rateDbl = if (!hasYield && !(isMoneyLentCat && isWithInterest)) 0.0 else (assetInterestRate.amount() ?: 0.0)
                                     val tenureInt = assetTenureMonths.toIntOrNull() ?: 0
-                                    val prinDbl = if (periodic) assetPrincipalPayoutPercent.amount() ?: 0.0 else 0.0
+                                    val prinDbl = if (periodic && bond) assetPrincipalPayoutPercent.amount() ?: 0.0 else 0.0
                                     val instDbl = if (!isMoneyLentCat && isRecurringDeposit) (MathExpressionEvaluator.evaluate(assetInstallmentAmount) ?: 0.0) else 0.0
 
                                     val finalNotesWithGoal = if (isMoneyLentCat) {
@@ -2173,16 +2076,22 @@ fun MonthlyUpdateScreen(
                                         ownerId = owner, name = assetName.trim(), categoryId = selectedCatId,
                                         notes = finalNotesWithGoal, status = assetStatus, investmentDate = finalInvestDate,
                                         initialInvestedAmount = investedDbl, interestRate = rateDbl, tenureMonths = tenureInt,
-                                        payoutFrequency = assetPayoutFrequency,
+                                        payoutFrequency = frequency,
                                         payoutType = if (!periodic) "CUMULATIVE" else if (prinDbl > 0) "INTEREST_AND_PRINCIPAL" else "INTEREST_ONLY",
-                                        faceValue = face.amount() ?: 0.0, tdsPercent = withholding.amount() ?: 0.0,
+                                        faceValue = if (bond || goldBond) face.amount() ?: 0.0 else 0.0,
+                                        tdsPercent = if (hasYield) withholding.amount() ?: 0.0 else 0.0,
                                         firstCouponDate = if (periodic) first.trim() else "", dayCount = dayCount,
                                         compoundingFrequency = compound, principalPayoutFrequency = repayments,
-                                        principalPayoutPercent = prinDbl, maturityDate = assetMaturityDate.trim(),
+                                        principalPayoutPercent = prinDbl, maturityDate = if (hasYield || isMoneyLentCat) assetMaturityDate.trim() else "",
                                         installmentAmount = instDbl, installmentFrequency = assetInstallmentFrequency
                                     )
 
-                                    viewModel.saveOrUpdateAsset(assetToSave, valDbl, statementRate, statementDate)
+                                    // Preserve legacy metadata when editing a balance with no terms UI.
+                                    val saved = if (terms != null && kind == YieldTerms.NONE && !isMoneyLentCat)
+                                        terms.copy(ownerId = owner, name = assetName.trim(), notes = finalNotesWithGoal,
+                                            status = assetStatus, investmentDate = finalInvestDate, initialInvestedAmount = investedDbl)
+                                    else assetToSave
+                                    viewModel.saveOrUpdateAsset(saved, valDbl, statementRate, statementDate)
                                     showAddAssetDialog = false
                                     assetToEdit = null
                                 }
