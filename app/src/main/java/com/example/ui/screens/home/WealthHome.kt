@@ -43,7 +43,8 @@ fun WealthHome(
     var importing by rememberSaveable { mutableStateOf(false) }
     val tab by vm.reviewTab.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
-    val review = data
+    val requestedMonth by vm.month.collectAsStateWithLifecycle()
+    val review = data?.takeIf { it.ownerId == selection && it.period == requestedMonth }
     Column(Modifier.fillMaxSize().background(paper).statusBarsPadding().widthIn(max = 940.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -94,9 +95,15 @@ fun WealthHome(
         key(tab, selection, period) {
             LazyColumn(Modifier.widthIn(max = 880.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                val latest = review.ledger.lastConfirmedMonth
+                if (tab <= 1 && latest != null && latest != period && review.current.rows.none { !it.carried }) item {
+                    Panel("No confirmed balances for ${period.label()}") {
+                        Action("Show ${latest.label()}") { vm.month.value = latest }
+                    }
+                }
                 when (tab) {
                     0 -> {
-                        item { WealthHero(review, if (person == null && period == YearMonth.now()) household.debts else null) }
+                        if (review.current.rows.isNotEmpty()) item { WealthHero(review, if (person == null && period == YearMonth.now()) household.debts else null) }
                         if (review.current.rows.isEmpty()) item {
                             Panel("Start your portfolio") {
                                 Hint("Import mutual funds, stocks or ETFs. Add bonds, deposits and cash from Entry.")
@@ -105,8 +112,9 @@ fun WealthHome(
                             }
                         } else {
                             item { ReviewHighlights(review, entry) { vm.reviewTab.value = it } }
-                            item { Allocation(review, household, person == null) }
                         }
+                        item { CashPlan(review.cashFlow(household)) }
+                        if (review.current.rows.isNotEmpty()) item { Allocation(review, household, person == null) }
                         item {
                             Panel("Salary & tax") {
                                 Hint("Review a payslip, automate credits and compare both tax regimes for each family member.")
@@ -122,7 +130,7 @@ fun WealthHome(
                         }
                     }
                     1 -> returnsReport(review, household, vm)
-                    2 -> incomeReport(review, household, vm)
+                    2 -> incomeReport(review, household, vm, entry)
                     3 -> taxReport(review, household, person, vm) { profiles = true }
                 }
             }
@@ -176,14 +184,14 @@ private fun WealthHero(review: ReviewState, debts: Double?) {
     val period = review.current
     val prior = review.history.dropLast(1).last()
     val future = period.month > YearMonth.now()
-    val series = review.history.dropWhile { it.rows.isEmpty() }
+    val series = review.history.filter { month -> month.rows.any { !it.carried } }
     Column(Modifier.fillMaxWidth().clip(shape).background(com.example.ui.theme.HeroCardGradient)
         .padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Hint(when { future -> "Last known assets"; debts != null -> "Household net worth"; else -> "Total assets" }, mint)
         Text(money(period.assets - (debts ?: 0.0)), color = Color.White, fontSize = 32.sp,
             lineHeight = 40.sp, fontWeight = FontWeight.Bold)
         if (debts != null) Hint("Assets ${money(period.assets)}   ·   Debt ${money(debts)}", mint)
-        if (series.size > 1 && !future) {
+        if (series.size > 1 && !future && series.last().month == period.month) {
             val amounts = series.map { it.assets }
             Canvas(Modifier.fillMaxWidth().height(78.dp).padding(vertical = 8.dp, horizontal = 3.dp)) {
                 val low = amounts.min()
@@ -209,34 +217,76 @@ private fun WealthHero(review: ReviewState, debts: Double?) {
                 Hint("Asset value", mint)
                 Hint(period.month.label(), mint)
             }
-            if (prior.rows.isNotEmpty()) Hint("Asset change  ${money(period.assets - prior.assets, true)} this month", Color.White)
+            if (prior.rows.isNotEmpty() && prior.rows.none { it.carried } && period.rows.none { it.carried }) Hint("Asset change  ${money(period.assets - prior.assets, true)} this month", Color.White)
         }
-        if (period.rows.any { it.stale }) Hint("Includes carried balances. Review them in Entry.", mint)
+        if (period.rows.any { it.carried }) Hint("Includes carried balances. Review them in Entry.", mint)
     }
 }
 
 @Composable
 private fun ReviewHighlights(review: ReviewState, entry: () -> Unit, navigate: (Int) -> Unit) {
     val now = review.current
-    val due = review.schedule.filter { YearMonth.from(it.date) == review.period }
-    Panel("Monthly review") {
-        Metric("Investment gain", if (now.ranked.isEmpty()) "Awaiting data" else money(now.gain, true),
-            if (now.gain < 0) coral else green)
-        Metric("Net income received", precise(now.net), green)
-        Metric("Expected after TDS", precise(due.sumOf { it.net }))
-        val leader = now.ranked.firstOrNull()
-        if (leader != null) {
-            HorizontalDivider(color = edge)
-            Metric("Highest return · ${leader.asset.name}", CurrencyFormatter.formatGrowthPercentage(leader.percent))
-            if (now.ranked.size > 1) Metric("Lowest return · ${now.ranked.last().asset.name}",
-                CurrencyFormatter.formatGrowthPercentage(now.ranked.last().percent))
-            Hint("Based on ${now.ranked.size} comparable investments. Includes gross payouts and excludes fresh capital.")
-        } else Hint("Save two consecutive month-end balances to compare returns.")
+    val insights = review.investments
+    Panel("Investment snapshot") {
+        CostSummary(review)
+        HorizontalDivider(color = edge)
+        if (now.ranked.isNotEmpty()) {
+            Metric(if (now.ranked.any { it.capital.estimated }) "Estimated monthly gain" else "Monthly gain after flows", money(now.gain, true), if (now.gain < 0) coral else green)
+            Hint("Based on ${now.ranked.size} of ${insights.investments.size} investments. Includes gross payouts and excludes fresh capital.")
+            if (now.ranked.any { it.capital.estimated }) Hint("Some deposits or withdrawals were estimated from changes in cost. Check the flows in Returns.")
+        } else if (insights.sinceCost.isNotEmpty()) Hint(review.comparisonHint())
+        val monthly = insights.monthly.isNotEmpty()
+        val ranked = if (monthly) insights.monthly else insights.sinceCost
+        if (ranked.isNotEmpty() && !CurrencyFormatter.isMasked) {
+            Hint(if (monthly) "Monthly returns" else "Returns since cost")
+            Metric("Highest · ${ranked.first().asset.name}", CurrencyFormatter.formatGrowthPercentage(ranked.first().percent))
+            if (ranked.size > 1) Metric("Lowest · ${ranked.last().asset.name}",
+                CurrencyFormatter.formatGrowthPercentage(ranked.last().percent))
+        }
+        if (now.receipts.isNotEmpty()) Metric("Net income received", precise(now.net), green)
+        else Hint("No confirmed investment income for ${review.period.label()}.")
+        if (review.due.isNotEmpty()) Metric("Scheduled after TDS", precise(review.due.sumOf { it.net }))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton({ navigate(1) }) { Text("See returns", color = green) }
             TextButton({ navigate(2) }) { Text("Track income", color = green) }
         }
-        if (now.rows.any { it.stale }) Action("Review balances", click = entry)
+        if (now.rows.any { it.carried }) Action("Review balances", click = entry)
+    }
+}
+
+internal fun ReviewState.comparisonHint(): String = when {
+    investments.carried > 0 -> "Confirm carried balances in Entry to compare monthly returns."
+    else -> "Monthly return needs confirmed balances for ${period.minusMonths(1).label()} and ${period.label()}."
+}
+
+@Composable
+internal fun CostSummary(review: ReviewState) {
+    val insights = review.investments
+    if (insights.sinceCost.isEmpty()) {
+        Hint(if (insights.carried > 0) "Confirm this month’s investment balances in Entry."
+            else "No investments with a cost and current value in this selection.")
+        return
+    }
+    Metric("Investment value", money(insights.confirmedValue))
+    Metric("Remaining cost", money(insights.totalCost))
+    val percent = if (CurrencyFormatter.isMasked) "" else "  ·  ${CurrencyFormatter.formatGrowthPercentage(insights.returnOnCost)}"
+    Metric("Unrealised gain / loss", money(insights.unrealised, true) + percent, if (insights.unrealised < 0) coral else green)
+    val count = insights.sinceCost.size
+    val coverage = if (count == 1) "1 investment" else "$count investments"
+    Hint("$coverage · value minus remaining cost. Excludes payouts and carried balances.")
+}
+
+@Composable
+private fun CashPlan(plan: ReviewCashFlow) {
+    if (plan.salary == 0.0 && plan.other == 0.0 && plan.benefits == 0.0 &&
+        plan.sips == 0.0 && plan.otherSavings == 0.0) return
+    Panel("Monthly cash plan") {
+        if (plan.salary > 0) Metric("Salary", money(plan.salary))
+        if (plan.other > 0) Metric("Other regular income", money(plan.other))
+        if (plan.benefits > 0) Metric("Meal benefits", money(plan.benefits))
+        if (plan.sips > 0) Metric("SIPs due", money(plan.sips), green)
+        if (plan.otherSavings > 0) Metric("PF, RD & other savings", money(plan.otherSavings))
+        Hint("Uses scheduled amounts and available take-home pay. Scheduled deposits do not count as gains or confirmed transfers.")
     }
 }
 

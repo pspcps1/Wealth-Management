@@ -23,6 +23,10 @@ data class InvestmentInsights(val investments: List<Performance>) {
     val sinceCost = investments.filter { it.cost > 0 && !it.carried }.map {
         InvestmentChange(it.asset, it.cost, (it.closing - it.cost).paise(), 0.0, 0.0, false)
     }.sortedByDescending { it.percent }
+    val confirmedValue = investments.filterNot { it.carried }.sumOf { it.closing }
+    val totalCost = sinceCost.sumOf { it.basis }
+    val unrealised = sinceCost.sumOf { it.change }.paise()
+    val returnOnCost = if (totalCost > 0) unrealised / totalCost * 100 else null
     val carried = investments.count { it.carried }
     val missingDates = investments.count { it.asset.investmentDate.isBlank() }
     val incompleteBonds = investments.count {

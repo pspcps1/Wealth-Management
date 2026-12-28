@@ -19,7 +19,8 @@ fun AssetMonthlyValueEntity.capital(previous: AssetMonthlyValueEntity?, principa
 data class Performance(
     val asset: AssetEntity, val closing: Double, val opening: Double?, val capital: Capital,
     val gross: Double, val cost: Double, val stale: Boolean, val cash: Boolean,
-    val carried: Boolean = stale
+    val carried: Boolean = stale,
+    val statementXirr: Double? = null
 ) {
     val gain = if (opening == null || stale || cash) null else (closing - opening - capital.net + gross).paise()
     val percent = if (gain == null || opening == null || opening <= 0.0) null else gain / opening * 100
@@ -44,6 +45,9 @@ class ReviewLedger(
     private val history = values.groupBy { it.assetId }.mapValues { (_, rows) -> rows.sortedBy { it.snapshotId } }
     private val groups = categories.associateBy { it.id }
     private val ids = assets.map { it.id }.toSet()
+    val lastConfirmedMonth = values.asSequence()
+        .filter { it.assetId in ids && !it.notes.startsWith("Auto-copied from ") }
+        .maxOfOrNull { it.snapshotId }?.let { YearMonth.parse(it) }
     val credits = receipts.filter { it.assetId in ids }
 
     fun month(period: YearMonth): MonthlyReview {
@@ -62,8 +66,34 @@ class ReviewLedger(
             val stale = carried ||
                 previous?.notes?.startsWith("Auto-copied from ") == true
             val closing = if (asset.categoryId == "money_lent") value.investedAmount else value.value
-            Performance(asset, closing, previous?.value, flow, payouts.sumOf { it.gross }, value.costFor(asset), stale, cash, carried)
+            Performance(asset, closing, previous?.value, flow, payouts.sumOf { it.gross }, value.costFor(asset), stale, cash, carried,
+                value.statementXirr.takeUnless { carried })
         }
         return MonthlyReview(period, rows, received)
     }
+}
+
+/** Planned movements are context for a review, never proof of a deposit, payout or gain. */
+data class ReviewCashFlow(
+    val salary: Double, val other: Double, val benefits: Double,
+    val sips: Double, val otherSavings: Double, val plannedInterest: Double,
+    val plannedPrincipal: Double
+)
+
+fun reviewCashFlow(
+    period: YearMonth, owner: String?, assets: List<AssetEntity>,
+    rules: List<RecurringCashFlowEntity>, slips: List<SalarySlip>
+): ReviewCashFlow {
+    val month = period.toString()
+    val active = assets.filter { it.status == "ACTIVE" && (owner == null || it.ownerId == owner) }.map { it.id }.toSet()
+    val scoped = rules.filter { rule ->
+        rule.assetId?.let { it in active } ?: (owner == null || rule.ownerId == owner)
+    }
+    val pay = slips.filter { owner == null || it.ownerId == owner }
+    val salary = recurringIncome(month, scoped, pay, includeOther = false)
+    fun due(type: String) = scoped.filter { it.type == type && !it.notes.startsWith("Auto-synced") }
+        .sumOf { it.amountDue(month) }
+    return ReviewCashFlow(salary, recurringIncome(month, scoped, pay) - salary, due("MEAL_COUPON"),
+        due("SIP"), scoped.filter { it.type in investmentTypes && it.type != "SIP" }.sumOf { it.amountDue(month) },
+        due("INTEREST_PAYOUT"), due("PRINCIPAL_PAYOUT"))
 }

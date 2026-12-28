@@ -91,6 +91,89 @@ class HomeScreenTest {
         ui.onNodeWithText("Automatic monthly credits").assertIsDisplayed()
     }
 
+    @Test fun reviewSingleStatementUsesCostAndShowsStatementXirr() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val repo = freshPortfolio(app)
+        val month = YearMonth.now()
+        val file = """{"snapshotId":"$month","holdings":[
+            {"name":"Index fund","categoryId":"mutual_funds","investedAmount":200000,
+            "currentValue":225000,"xirrPercent":9.75}]}"""
+        runBlocking { check(com.example.util.SnapshotImporter.importSnapshotJson(repo, file).success) }
+        FinancialPrivacyManager.setHideByDefault(app, false)
+        FinancialPrivacyManager.setAmountsVisible(true)
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme { MainAppContainer() }
+        }
+        ui.waitUntil(30000) { ui.onAllNodesWithTag("open_review").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("open_review").performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Unrealised gain / loss").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Monthly gain after flows").assertDoesNotExist()
+        capture(view, "review-summary")
+        ui.onNodeWithText("Returns").performClick()
+        ui.onNodeWithText("Statement XIRR").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Monthly gain").assertDoesNotExist()
+        capture(view, "review-returns")
+    }
+
+    @Test fun dashboardRecapIsTapOnlyAndRespectsPrivacyOutsidePlayer() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val repo = freshPortfolio(app)
+        val last = YearMonth.now().minusMonths(1)
+        val file = """{"portfolioMonths":[
+            {"snapshotId":"${last.minusMonths(1)}","holdings":[
+            {"name":"Index","categoryId":"mutual_funds","currentValue":182000,"investedAmount":160000},
+            {"name":"Deposit","categoryId":"fixed_deposits","currentValue":50000,"investedAmount":50000}]},
+            {"snapshotId":"$last","holdings":[
+            {"name":"Index","categoryId":"mutual_funds","currentValue":206500,"investedAmount":180000,"contributions":20000},
+            {"name":"Deposit","categoryId":"fixed_deposits","currentValue":50500,"investedAmount":50000},
+            {"name":"Bank","categoryId":"bank_balance","currentValue":68000}],
+            "recurringSips":[{"type":"SIP","name":"Index SIP","monthlyAmount":20000}]}]}"""
+        runBlocking {
+            check(com.example.util.SnapshotImporter.importSnapshotJson(repo, file).success)
+            val deposit = repo.getAllAssetsList().single { it.name == "Deposit" }
+            AppDatabase.getInstance(app).portfolioDao().saveReceipt(
+                IncomeReceipt("credit", deposit.id, "$last-15", "$last-15", "Interest", 1000.0, 100.0, 0.0))
+        }
+        FinancialPrivacyManager.setAmountsVisible(false)
+        ui.setContent { WealthTrackerTheme { MainAppContainer() } }
+        ui.waitUntil(60000) { ui.onAllNodesWithTag("money_recap").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("recap_card").assertDoesNotExist()
+        ui.mainClock.autoAdvance = false
+        try {
+            fun tap(tag: String) {
+                ui.onNodeWithTag(tag).performClick()
+                ui.mainClock.advanceTimeBy(1050)
+                ui.waitForIdle()
+            }
+            tap("money_recap")
+            tap("recap_pause")
+            ui.onNodeWithText("₹3,25,000").assertIsDisplayed()
+            val bounds = ui.onNodeWithTag("recap_card").fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertEquals(9.0/16, (bounds.width / bounds.height).toDouble(), .005)
+            ui.mainClock.advanceTimeBy(9000)
+            val titles = listOf("Your money recap", "What changed", "Where it sits", "Since you invested",
+                "After deposits", "Return leaders", "Passive income", "Up next")
+            titles.forEachIndexed { i, title ->
+                if (i > 0) tap("recap_next")
+                ui.onNodeWithText(title).assertIsDisplayed()
+                org.robolectric.shadows.ShadowDialog.getLatestDialog()?.window?.decorView?.let {
+                    capture(it, "recap-${i + 1}")
+                }
+                if (i == 6) ui.onNodeWithText("₹900").assertIsDisplayed()
+                if (i == 7) ui.onNodeWithText("Planned for", substring = true).assertIsDisplayed()
+            }
+            tap("recap_previous")
+            ui.onNodeWithText("Passive income").assertIsDisplayed()
+            tap("recap_close")
+            ui.onNodeWithTag("recap_card").assertDoesNotExist()
+            org.junit.Assert.assertTrue(FinancialPrivacyManager.isMasked)
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
     private fun capture(view: android.view.View, filename: String) = ui.runOnIdle {
             val screen = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
             view.draw(android.graphics.Canvas(screen))

@@ -188,6 +188,11 @@ object SnapshotExporter {
                 put("ownerId", sip.ownerId)
                 put("name", sip.name)
                 put("type", sip.type)
+                put("categoryId", sip.categoryId)
+                put("frequency", sip.frequency)
+                put("installmentAmount", sip.installmentAmount)
+                sip.assetId?.takeIf { it in valuesByAsset && assets.any { a -> a.id == it && a.ownerId == sip.ownerId } }
+                    ?.let { put("assetId", it) }
                 put("monthlyAmount", sip.monthlyAmount)
                 put("startMonth", sip.startMonth)
                 put("endMonth", sip.endMonth ?: org.json.JSONObject.NULL)

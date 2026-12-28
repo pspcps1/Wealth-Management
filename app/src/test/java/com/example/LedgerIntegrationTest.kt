@@ -8,6 +8,7 @@ import com.example.data.local.DatabaseInitializer
 import com.example.data.local.entity.*
 import com.example.data.repository.*
 import com.example.util.*
+import com.example.domain.finance.*
 import com.example.ui.theme.Accent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -93,6 +94,81 @@ class LedgerIntegrationTest {
         assertEquals(summary.totalValue, review.assets, .01)
         assertEquals(2, review.rows.size)
         assertEquals(0.0, repo.calculateRecurringSummary("2026-03").totalActiveSalary, .01)
+    }
+
+    @Test fun householdHistoryAddsMissingMonthsOnceAndProtectsEdits() = runBlocking {
+        val owner = "22222222-3333-4444-5555-666666666666"
+        fun month(id: String, value: Int, cost: Int) = """{"snapshotId":"$id","holdings":[
+            {"assetId":42,"ownerId":"$owner","categoryId":"mutual_funds","name":"Fund",
+             "investedAmount":$cost,"currentValue":$value,"xirrPercent":8.5},
+            {"assetId":43,"categoryId":"bank_balance","name":"Bank","currentValue":300}]}"""
+        val current = month("2026-03", 138, 120).dropLast(1) + ""","recurringSips":[
+            {"ownerId":"$owner","name":"Regular","type":"SIP","monthlyAmount":20,"assetId":42},
+            {"name":"Salary","type":"SALARY","monthlyAmount":500}]}"""
+        val prior = month("2026-02", 110, 100)
+        val file = """{"portfolioMonths":[$current,$prior]}"""
+        val preview = SnapshotImporter.parsePreview(file)!!
+        assertEquals(listOf("2026-02", "2026-03"), preview.months)
+        assertEquals(438.0, preview.totalValue, .01)
+        assertEquals(2, preview.profileCount)
+        assertFalse(SnapshotImporter.importSnapshotJson(repo, file, "self").success)
+        assertTrue(repo.getAllAssetsList().isEmpty())
+        assertTrue(SnapshotImporter.importSnapshotJson(repo, current).success)
+        fun monthReview(ledger: ReviewLedger) = ledger.month(YearMonth.parse("2026-03"))
+        suspend fun ledger() = ReviewLedger(repo.getAllAssetsList(), repo.getAllAssetValuesList(),
+            repo.getAllCategoriesList(), emptyList())
+        val one = monthReview(ledger())
+        assertEquals(18.0, one.investments().unrealised, .01)
+        assertTrue(one.ranked.isEmpty())
+        assertEquals(8.5, one.investments().investments.single().statementXirr!!, .001)
+        assertEquals(2, SnapshotImporter.importSnapshotJson(repo, file).holdingsCount)
+        val both = monthReview(ledger())
+        assertEquals(8.0, both.gain, .01)
+        assertEquals(1, both.ranked.size)
+        val fund = both.ranked.single().asset
+        val rules = repo.getAllRecurringCashFlowsList()
+        assertEquals(fund.id, rules.single { it.type == "SIP" }.assetId)
+        val plan = reviewCashFlow(both.month, owner, ledger().assets, rules, emptyList())
+        assertEquals(20.0, plan.sips, .01)
+        assertEquals(0.0, plan.salary, .01)
+        assertEquals(500.0, reviewCashFlow(both.month, null, ledger().assets, rules, emptyList()).salary, .01)
+        repo.saveAssetValue(AssetMonthlyValueEntity(fund.id, "2026-03", 0.0))
+        val repeated = SnapshotImporter.importSnapshotJson(repo, file)
+        assertTrue(repeated.success)
+        assertEquals(0, repeated.holdingsCount)
+        assertEquals(0.0, repo.getValuesBySnapshotList("2026-03").single { it.assetId == fund.id }.value, .01)
+        assertEquals(2, repo.getAllRecurringCashFlowsList().size)
+        assertEquals(2, db.portfolioDao().investors().first().size)
+    }
+
+    @Test fun profileDirectoryReusesLocalIdsAndNamesNewOwnersOnce() = runBlocking {
+        val id = "44444444-3333-4444-5555-666666666666"
+        db.portfolioDao().saveInvestor(Investor("local", "Second"))
+        val json = """{"profiles":[{"id":"self","name":"First"},{"id":"remote","name":"Second"},
+            {"id":"$id","name":"Third"}],"portfolioMonths":[
+            {"snapshotId":"2026-03","holdings":[
+              {"name":"Bank","categoryId":"bank_balance","ownerId":"self","currentValue":1},
+              {"name":"Bank","categoryId":"bank_balance","ownerId":"remote","currentValue":2},
+              {"name":"Bank","categoryId":"bank_balance","ownerId":"$id","currentValue":3}]}]}"""
+        assertEquals(listOf("First", "Second", "Third"), SnapshotImporter.parsePreview(json)!!.profileNames)
+        repeat(2) { assertTrue(SnapshotImporter.importSnapshotJson(repo, json).success) }
+        assertEquals(mapOf("self" to "First", "local" to "Second", id to "Third"),
+            db.portfolioDao().investors().first().associate { it.id to it.name })
+        assertEquals(mapOf("self" to 1.0, "local" to 2.0, id to 3.0),
+            repo.getAllAssetsList().associate { it.ownerId to it.initialInvestedAmount })
+        assertFalse(SnapshotImporter.importSnapshotJson(repo, json.replace("Third", "Second")).success)
+    }
+
+    @Test fun conflictingHistoryRollsBackEveryMonthAndNewOwner() = runBlocking {
+        val row = """{"categoryId":"bonds","name":"Alpha","currentValue":100}"""
+        val owner = "22222222-3333-4444-5555-666666666666"
+        val conflict = """{"portfolioMonths":[{"snapshotId":"2026-02","holdings":[$row,$row]},
+            {"snapshotId":"2026-03","holdings":[{"ownerId":"$owner","categoryId":"bonds","name":"B","currentValue":1}]}]}"""
+        assertFalse(SnapshotImporter.importSnapshotJson(repo, conflict).success)
+        assertTrue(repo.getAllAssetsList().isEmpty())
+        assertTrue(db.portfolioDao().investors().first().none { it.id == owner })
+        assertNull(repo.getSnapshotById("2026-03"))
+        assertNull(SnapshotImporter.parsePreview(conflict.replace("2026-03", "2026-02")))
     }
 
     @Test fun invalidSnapshotIsAtomic() = runBlocking {
