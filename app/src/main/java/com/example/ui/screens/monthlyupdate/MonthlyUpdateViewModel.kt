@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.entity.*
 import com.example.data.repository.PortfolioRepository
+import com.example.data.repository.recordTrades
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,7 @@ data class AssetItemEntry(
     val previousValue: Double = 0.0,
     val previousInvested: Double = 0.0,
     val isUpdated: Boolean = false,
+    val history: EntryHistory = EntryHistory(),
     val existingNotes: String = ""
 ) {
     val isCashAsset: Boolean get() = category.groupType in setOf("CASH", "BENEFIT") || category.id == "bank_balance" || category.id == "cash"
@@ -36,6 +38,13 @@ data class AssetItemEntry(
         currentValueDouble
     } else {
         MathExpressionEvaluator.evaluate(enteredInvested) ?: if (asset.initialInvestedAmount > 0) asset.initialInvestedAmount else currentValueDouble
+    }
+    fun draft(month: String): AssetMonthlyValueEntity? {
+        val value = MathExpressionEvaluator.evaluate(enteredValue) ?: return null
+        val cost = MathExpressionEvaluator.evaluate(enteredInvested) ?: return null
+        return AssetMonthlyValueEntity(asset.id, month, value, cost,
+            MathExpressionEvaluator.evaluate(contributions) ?: 0.0,
+            MathExpressionEvaluator.evaluate(withdrawals) ?: 0.0)
     }
     val gainLossAmount: Double get() = currentValueDouble - investedAmountDouble
     val returnPercentage: Double? get() = if (investedAmountDouble > 0) ((currentValueDouble - investedAmountDouble) / investedAmountDouble) * 100.0 else null
@@ -139,6 +148,8 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
         // Ledger rule: An asset only belongs to a snapshot if its investment/creation month <= snapshotId
         val activeOwner = ownerId
         val allValuesByAsset = repository.getAllAssetValuesList().groupBy { it.assetId }
+        val trades = db.portfolioDao().tradeList().groupBy { it.assetId }
+        val receipts = db.portfolioDao().receipts().groupBy { it.assetId }
         val eligibleAssets = assets.filter { activeOwner == null || it.ownerId == activeOwner }.filter { asset ->
             val startMonth = if (asset.investmentDate.length >= 7) {
                 asset.investmentDate.take(7)
@@ -222,6 +233,8 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
             AssetItemEntry(
                 asset = asset,
                 category = cat,
+                history = EntryHistory(histVals.filter { it.snapshotId < snapshotId },
+                    receipts[asset.id].orEmpty(), trades[asset.id].orEmpty()),
                 enteredValue = enteredValStr,
                 enteredInvested = enteredInvStr,
                 contributions = currentVal?.contributions?.let { if (it > 0) MathExpressionEvaluator.formatPlain(it) else "0" } ?: "0",
@@ -240,6 +253,23 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
                 assetEntries = entries,
                 previousSnapshotId = prevSnap?.id
             )
+        }
+    }
+
+    suspend fun trades(id: Long, month: String) =
+        db.portfolioDao().tradeList().filter { it.assetId == id && it.date.startsWith(month) }
+
+    fun record(row: AssetMonthlyValueEntity, trades: List<InvestmentTrade>, done: (Boolean) -> Unit) {
+        val owner = ownerId
+        viewModelScope.launch {
+            val success = runCatching { PortfolioRepository(db, owner).recordTrades(row, trades) }.isSuccess
+            if (success && owner == ownerId && row.snapshotId == uiState.value.selectedSnapshotId) {
+                val current = uiState.value
+                val drafts = current.assetEntries.associateBy { it.asset.id } - row.assetId
+                loadSnapshotValues(row.snapshotId, current.assetEntries.map { it.asset },
+                    current.categories, current.snapshots, drafts)
+            }
+            done(success)
         }
     }
 
@@ -637,7 +667,13 @@ class MonthlyUpdateViewModel @JvmOverloads constructor(application: Application,
 
             if (currentValue != null && currentValue >= 0 && snapId.isNotEmpty()) {
                 val existingVal = repository.getValuesBySnapshotList(snapId).firstOrNull { it.assetId == assetId }
-                val inv = if (assetToSave.initialInvestedAmount > 0) assetToSave.initialInvestedAmount else currentValue
+                // Editing the opening purchase date must not roll back the cost after later SIPs.
+                val original = uiState.value.assetEntries.find { it.asset.id == assetId }
+                val inv = if (existingVal != null && assetToSave.categoryId == "mutual_funds" &&
+                    (existingVal.investedAmount != original?.asset?.initialInvestedAmount ||
+                        original?.history?.trades?.isNotEmpty() == true)) {
+                    existingVal.investedAmount
+                } else assetToSave.initialInvestedAmount.takeIf { it > 0 } ?: currentValue
                 repository.saveAssetValue(
                     AssetMonthlyValueEntity(
                         assetId = assetId,
