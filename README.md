@@ -1,4 +1,4 @@
-# Wealth Management
+# <img src="docs/wealth-management.svg" width="36" height="36" align="absmiddle" alt=""> Wealth Management
 
 An offline-first Android tracker for Indian households. Review investments month by month, compare returns, reconcile passive income and estimate income tax for each family member.
 
