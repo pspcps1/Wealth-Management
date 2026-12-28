@@ -1371,7 +1371,7 @@ private fun getLoanIcon(type: String): ImageVector {
 
 private fun getLoanColor(type: String): Color {
     return when (type) {
-        "HOME_LOAN" -> Color(0xFF1E40AF)
+        "HOME_LOAN" -> HighDensityOnPrimaryContainer
         "CAR_LOAN" -> Color(0xFF0284C7)
         "PERSONAL_LOAN" -> Color(0xFF9333EA)
         "EDUCATION_LOAN" -> Color(0xFF0D9488)

@@ -14,6 +14,7 @@ import com.example.ui.theme.WealthTrackerTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.example.ui.theme.Accent.load(this)
         enableEdgeToEdge()
         setContent {
             WealthTrackerTheme {

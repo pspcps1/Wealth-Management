@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import com.example.ui.theme.HighDensityOnPrimaryContainer
+import com.example.ui.theme.HighDensityPrimaryContainer
+import com.example.ui.theme.HighDensityPrimary
 import android.Manifest
 import android.content.Context
 import android.os.Build
@@ -155,7 +158,7 @@ fun AutoBackupPermissionPromptDialog(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFEFF6FF),
+                    color = HighDensityPrimaryContainer,
                     border = BorderStroke(1.dp, Color(0xFFDBEAFE))
                 ) {
                     Row(
@@ -168,13 +171,13 @@ fun AutoBackupPermissionPromptDialog(
                         Icon(
                             imageVector = Icons.Default.Security,
                             contentDescription = null,
-                            tint = Color(0xFF2563EB),
+                            tint = HighDensityPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "Tapping Enable will prompt Android permission for device storage and backup alerts.",
                             fontSize = 11.sp,
-                            color = Color(0xFF1E40AF),
+                            color = HighDensityOnPrimaryContainer,
                             lineHeight = 15.sp
                         )
                     }
@@ -302,14 +305,14 @@ fun BrowseBackupFilesDialog(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFEFF6FF),
+                            color = HighDensityPrimaryContainer,
                             modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.FolderZip,
                                     contentDescription = null,
-                                    tint = Color(0xFF2563EB),
+                                    tint = HighDensityPrimary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }

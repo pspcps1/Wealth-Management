@@ -389,7 +389,7 @@ fun LumpsumCalculatorView(prefillData: CalculatorAutoPrefillData) {
                 primaryValue = maturityValue,
                 investedAmount = investment,
                 returnsAmount = estReturns,
-                accentColor = Color(0xFF2563EB)
+                accentColor = HighDensityPrimary
             )
         }
     }
@@ -555,13 +555,13 @@ fun CagrCalculatorView(prefillData: CalculatorAutoPrefillData) {
                         text = "COMPOUND ANNUAL GROWTH RATE (CAGR)",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF4F46E5)
+                        color = HighDensitySecondary
                     )
                     Text(
                         text = String.format("%.2f%% p.a.", cagr),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF4F46E5)
+                        color = HighDensitySecondary
                     )
                     HorizontalDivider(color = Color(0xFFE2E8F0))
                     MetricDetailRow("Total Absolute Gain", CurrencyFormatter.formatInr((finalValue - initialValue).coerceAtLeast(0.0)), Emerald500, isBold = true)

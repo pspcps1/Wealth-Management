@@ -195,9 +195,9 @@ object MoneyLentReminderHelper {
                         urgency = ReminderUrgency.UPCOMING,
                         badgeText = "Due in ${daysUntilDue}d",
                         detailText = "Scheduled return on $effectiveReturnDate",
-                        badgeBgColor = Color(0xFFEFF6FF),
-                        badgeBorderColor = Color(0xFFBFDBFE),
-                        badgeTextColor = Color(0xFF1D4ED8),
+                        badgeBgColor = HighDensityPrimaryContainer,
+                        badgeBorderColor = HighDensityPillBorder,
+                        badgeTextColor = HighDensityOnPrimaryContainer,
                         daysDelta = daysUntilDue
                     )
                 }
@@ -356,7 +356,7 @@ fun MoneyLentScreen(
                             .testTag("btn_add_lent_without_interest"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF2563EB),
+                            containerColor = HighDensityPrimary,
                             contentColor = Color.White
                         )
                     ) {
@@ -644,10 +644,10 @@ fun MoneyLentScreen(
                                         val isInterestBearing = asset.interestRate > 0.0
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = if (isInterestBearing) Color(0xFFFFFBEB) else Color(0xFFEFF6FF),
+                                            color = if (isInterestBearing) Color(0xFFFFFBEB) else HighDensityPrimaryContainer,
                                             border = BorderStroke(
                                                 0.5.dp,
-                                                if (isInterestBearing) Color(0xFFFDE68A) else Color(0xFFBFDBFE)
+                                                if (isInterestBearing) Color(0xFFFDE68A) else HighDensityPillBorder
                                             )
                                         ) {
                                             Text(
@@ -660,7 +660,7 @@ fun MoneyLentScreen(
                                                 },
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (isInterestBearing) Color(0xFFB45309) else Color(0xFF1D4ED8),
+                                                color = if (isInterestBearing) Color(0xFFB45309) else HighDensityOnPrimaryContainer,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
                                         }
@@ -826,7 +826,7 @@ fun MoneyLentScreen(
                                         shape = RoundedCornerShape(8.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         border = BorderStroke(1.dp, Color(0xFF93C5FD)),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF1D4ED8))
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HighDensityOnPrimaryContainer)
                                     ) {
                                         Icon(Icons.Default.Payments, contentDescription = "Partial Payment", modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(4.dp))

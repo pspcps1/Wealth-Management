@@ -101,13 +101,13 @@ fun FireForecastCard(
                     } else if (forecast.isCoastFireAchieved) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFFEFF6FF)
+                            color = HighDensityPrimaryContainer
                         ) {
                             Text(
                                 text = "⛵ Coast FIRE",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF2563EB),
+                                color = HighDensityPrimary,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 maxLines = 1
                             )

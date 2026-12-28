@@ -905,7 +905,7 @@ fun MonthlyUpdateScreen(
                                                 if (evalInv != null) {
                                                     Surface(
                                                         shape = RoundedCornerShape(6.dp),
-                                                        color = Color(0xFFEFF6FF),
+                                                        color = HighDensityPrimaryContainer,
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .clip(RoundedCornerShape(6.dp))

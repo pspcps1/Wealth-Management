@@ -6,6 +6,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entity.*
 import com.example.data.repository.*
 import com.example.domain.model.FireSettings
+import com.example.ui.theme.Accent
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +28,7 @@ internal data class PortableLedger(
     val people: List<Investor>, val receipts: List<IncomeReceipt>, val slips: List<SalarySlip>,
     val plans: List<TaxPlan>, val documents: List<DocumentPart>,
     val profile: UserProfile?, val avatar: String?, val fire: FireSettings?,
-    val targets: Map<String, Double>, val sources: List<String>
+    val targets: Map<String, Double>, val sources: List<String>, val accent: String? = null
 ) {
     companion object {
         private val adapter by lazy {
@@ -55,7 +56,7 @@ internal data class PortableLedger(
                         all.getAllCreditCardStatementsList(), all.getAllCashbackRefundsList(),
                         dao.investors().first(), dao.receipts(), dao.slips().first(), dao.plans().first(),
                         dao.documents().first().flatMap { dao.document(it) },
-                        user?.copy(profileImagePath = null), avatar, fire, targets, sources)
+                        user?.copy(profileImagePath = null), avatar, fire, targets, sources, Accent.current.name)
                 }
                 val payload = adapter.toJson(ledger)
                 JSONObject().put("version", 4).put("backupType", "FULL_MASTER_BACKUP")
@@ -142,6 +143,7 @@ internal data class PortableLedger(
             }.apply()
             ctx.getSharedPreferences("cashback_custom_sources_prefs", 0).edit().putStringSet("saved_sources", sources.toSet()).apply()
         }
+        if (ctx != null && accent != null) Accent.select(ctx, accent)
         fire?.let { settings?.updateFireSettings(it) }
         return ImportResult(true, "Restored ${snapshots.size} months, ${assets.size} assets and ${documents.distinctBy { it.record }.size} documents.", holdingsCount = assets.size, sipsCount = flows.size)
     }

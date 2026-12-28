@@ -270,7 +270,7 @@ fun WealthReportSectionContent(
                     label = "Balance change after deposits",
                     amount = attr.marketMovementContribution,
                     sharePercent = attr.marketContributionSharePercent,
-                    color = Color(0xFF2563EB),
+                    color = HighDensityPrimary,
                     isPrivacyMasked = isPrivacyMasked
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -304,7 +304,7 @@ fun WealthReportSectionContent(
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         LegendPill("True Net Worth", Color(0xFF0D9488))
-                        LegendPill("Total Assets", Color(0xFF2563EB))
+                        LegendPill("Total Assets", HighDensityPrimary)
                         LegendPill("Liabilities", Color(0xFFDC2626))
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -345,7 +345,7 @@ fun WealthReportSectionContent(
                 Spacer(modifier = Modifier.height(12.dp))
                 WealthBreakdownRow("Liquid Cash & Bank", nw.liquidAssets, nw.totalAssets, Color(0xFF0EA5E9), isPrivacyMasked)
                 WealthBreakdownRow("Near-Cash & Short Term (FD/RD)", nw.nearCashAssets, nw.totalAssets, Color(0xFF14B8A6), isPrivacyMasked)
-                WealthBreakdownRow("Investable Market Assets (Equity/Gold)", nw.investableAssets, nw.totalAssets, Color(0xFF2563EB), isPrivacyMasked)
+                WealthBreakdownRow("Investable Market Assets (Equity/Gold)", nw.investableAssets, nw.totalAssets, HighDensityPrimary, isPrivacyMasked)
                 WealthBreakdownRow("Retirement & Locked-In (EPF/PPF/NPS)", nw.retirementLockedAssets, nw.totalAssets, Color(0xFF8B5CF6), isPrivacyMasked)
                 WealthBreakdownRow("Illiquid / Real Estate & Physical", nw.illiquidAssets, nw.totalAssets, Color(0xFFF59E0B), isPrivacyMasked)
                 WealthBreakdownRow("Receivables (Money Lent)", nw.receivablesAssets, nw.totalAssets, Color(0xFF64748B), isPrivacyMasked)
@@ -605,7 +605,7 @@ fun PortfolioReportSectionContent(
                         val isOverweight = bucket.driftPercent > 2.0
                         val isUnderweight = bucket.driftPercent < -2.0
                         val statusColor = when {
-                            isUnderweight -> Color(0xFF2563EB)
+                            isUnderweight -> HighDensityPrimary
                             isOverweight -> Color(0xFFD97706)
                             else -> Color(0xFF16A34A)
                         }
@@ -1054,7 +1054,7 @@ private fun NetWorthTrendCanvasChart(points: List<NetWorthTrendPoint>) {
 
         // Draw Assets, Net Worth, Liabilities lines
         listOf(
-            Triple(points.map { it.totalAssets }, Color(0xFF2563EB), 5f),
+            Triple(points.map { it.totalAssets }, HighDensityPrimary, 5f),
             Triple(points.map { it.trueNetWorth }, Color(0xFF0D9488), 7f),
             Triple(points.map { it.totalLiabilities }, Color(0xFFDC2626), 4f)
         ).forEach { (series, color, strokeW) ->

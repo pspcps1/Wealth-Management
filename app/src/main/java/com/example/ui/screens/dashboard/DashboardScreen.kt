@@ -1663,14 +1663,14 @@ private fun DashboardGoals(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFEEF2FF),
+                                color = HighDensitySecondaryContainer,
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.Flag,
                                         contentDescription = null,
-                                        tint = Color(0xFF4F46E5),
+                                        tint = HighDensitySecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1680,7 +1680,7 @@ private fun DashboardGoals(
                                     text = "GOAL-BASED WEALTH BUCKETS",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF4F46E5)
+                                    color = HighDensitySecondary
                                 )
                                 Text(
                                     text = "Assets mapped to financial life goals",
@@ -1693,7 +1693,7 @@ private fun DashboardGoals(
                             text = "${goalBuckets.size} Goals",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF4F46E5)
+                            color = HighDensitySecondary
                         )
                     }
 
@@ -1723,7 +1723,7 @@ private fun DashboardGoals(
                                         text = CurrencyFormatter.formatInrCompact(bucket.currentAllocatedValue),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF4F46E5)
+                                        color = HighDensitySecondary
                                     )
                                     Text(
                                         text = "${bucket.assetCount} holdings",
@@ -2090,7 +2090,7 @@ private fun DashboardCashbackRefundSection(
                             text = CurrencyFormatter.formatInrCompact(cashbackSummary.totalRefundsReceived),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2563EB)
+                            color = HighDensityPrimary
                         )
                     }
                 }
@@ -2301,8 +2301,8 @@ private fun DashboardMoneyLentReminderSection(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0xFFEFF6FF),
-                    border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                    color = HighDensityPrimaryContainer,
+                    border = BorderStroke(1.dp, HighDensityPillBorder),
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
@@ -2317,7 +2317,7 @@ private fun DashboardMoneyLentReminderSection(
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = null,
-                            tint = Color(0xFF1D4ED8),
+                            tint = HighDensityOnPrimaryContainer,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -2325,7 +2325,7 @@ private fun DashboardMoneyLentReminderSection(
                             text = "Without Interest",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1D4ED8)
+                            color = HighDensityOnPrimaryContainer
                         )
                     }
                 }

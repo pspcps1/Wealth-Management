@@ -1,5 +1,7 @@
 package com.example.ui.screens.creditcards
 
+import com.example.ui.theme.HighDensityOnPrimaryContainer
+import com.example.ui.theme.HighDensityPrimary
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1942,7 +1944,7 @@ fun getBankGradient(bankName: String): List<Color> {
     val b = bankName.uppercase()
     return when {
         b.contains("ICICI") -> listOf(Color(0xFF9A3412), Color(0xFFC2410C), Color(0xFFEA580C))
-        b.contains("HDFC") -> listOf(Color(0xFF1E3A8A), Color(0xFF1D4ED8), Color(0xFF2563EB))
+        b.contains("HDFC") -> listOf(Color(0xFF1E3A8A), HighDensityOnPrimaryContainer, HighDensityPrimary)
         b.contains("AXIS") -> listOf(Color(0xFF831843), Color(0xFF9F1239), Color(0xFFBE123C))
         b.contains("CITI") -> listOf(Color(0xFF0F172A), Color(0xFF0369A1), Color(0xFF0284C7))
         b.contains("INDUS") -> listOf(Color(0xFF713F12), Color(0xFF854D0E), Color(0xFFA16207))

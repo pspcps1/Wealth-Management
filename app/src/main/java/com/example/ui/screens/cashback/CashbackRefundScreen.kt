@@ -1,5 +1,8 @@
 package com.example.ui.screens.cashback
 
+import com.example.ui.theme.HighDensityPrimaryContainer
+import com.example.ui.theme.HighDensityOnPrimaryContainer
+import com.example.ui.theme.HighDensityPrimary
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,7 +104,7 @@ fun CashbackRefundScreen(
                         Button(
                             onClick = { viewModel.openAdd("REFUND") },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF2563EB),
+                                containerColor = HighDensityPrimary,
                                 contentColor = Color.White
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -668,13 +671,13 @@ fun CashbackRefundListItem(
                     // Type Badge
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (isCashback) Color(0xFFECFDF5) else Color(0xFFEFF6FF)
+                        color = if (isCashback) Color(0xFFECFDF5) else HighDensityPrimaryContainer
                     ) {
                         Text(
                             text = if (isCashback) "CASHBACK" else "REFUND",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (isCashback) Color(0xFF047857) else Color(0xFF1D4ED8),
+                            color = if (isCashback) Color(0xFF047857) else HighDensityOnPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -715,7 +718,7 @@ fun CashbackRefundListItem(
                     text = "${if (isCashback) "+" else ""}${formatCashbackCurrency(item.amount)}",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (isCashback) Color(0xFF059669) else Color(0xFF2563EB)
+                    color = if (isCashback) Color(0xFF059669) else HighDensityPrimary
                 )
 
                 IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {

@@ -1,5 +1,7 @@
 package com.example.ui.screens.calculators.views
 
+import com.example.ui.theme.HighDensityOnPrimaryContainer
+import com.example.ui.theme.HighDensityPrimary
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -427,7 +429,7 @@ fun FdCalculatorView(prefillData: CalculatorAutoPrefillData) {
                     returnsAmount = calcResult.totalInterestEarned,
                     investedLabel = "Principal Deposited",
                     returnsLabel = "Compounded Interest Earned",
-                    accentColor = Color(0xFF2563EB)
+                    accentColor = HighDensityPrimary
                 )
             } else {
                 Card(
@@ -446,7 +448,7 @@ fun FdCalculatorView(prefillData: CalculatorAutoPrefillData) {
                                 text = "REGULAR CASH FLOW STREAM",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF2563EB)
+                                color = HighDensityPrimary
                             )
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -456,7 +458,7 @@ fun FdCalculatorView(prefillData: CalculatorAutoPrefillData) {
                                     text = "${selectedInterestFrequency.label.substringBefore(" ")} Payout",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF1D4ED8),
+                                    color = HighDensityOnPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -482,7 +484,7 @@ fun FdCalculatorView(prefillData: CalculatorAutoPrefillData) {
 
                         MetricDetailRow("Total Interest Received", CurrencyFormatter.formatInr(calcResult.totalInterestEarned), Emerald500, isBold = true)
                         MetricDetailRow("Total Principal Returned", CurrencyFormatter.formatInr(calcResult.totalPrincipalReturned))
-                        MetricDetailRow("Total Cash Inflow", CurrencyFormatter.formatInr(calcResult.totalCashReceived), Color(0xFF2563EB), isBold = true)
+                        MetricDetailRow("Total Cash Inflow", CurrencyFormatter.formatInr(calcResult.totalCashReceived), HighDensityPrimary, isBold = true)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

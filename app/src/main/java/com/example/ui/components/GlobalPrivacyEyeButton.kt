@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.ui.theme.HighDensityPrimaryContainer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -41,7 +42,7 @@ fun GlobalPrivacyEyeButton(
 
     Surface(
         shape = CircleShape,
-        color = if (isVisible) Color.White else Color(0xFFEFF6FF),
+        color = if (isVisible) Color.White else HighDensityPrimaryContainer,
         shadowElevation = 2.dp,
         border = BorderStroke(
             1.dp,
@@ -59,7 +60,7 @@ fun GlobalPrivacyEyeButton(
             Icon(
                 imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                 contentDescription = if (isVisible) "Hide Financial Numbers" else "Reveal Financial Numbers",
-                tint = if (isVisible) Color(0xFF16A34A) else Color(0xFF2563EB),
+                tint = if (isVisible) Color(0xFF16A34A) else HighDensityPrimary,
                 modifier = Modifier.size(iconSize)
             )
         }
@@ -86,7 +87,7 @@ fun GlobalPrivacyEyeActionIcon(
         Icon(
             imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
             contentDescription = if (isVisible) "Hide Financial Numbers" else "Reveal Financial Numbers",
-            tint = if (isVisible) Color(0xFF16A34A) else Color(0xFF2563EB)
+            tint = if (isVisible) Color(0xFF16A34A) else HighDensityPrimary
         )
     }
 }

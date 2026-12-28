@@ -257,6 +257,8 @@ fun SettingsScreen(
                 }
             }
 
+            item { AccentPicker() }
+
             // Security & App Lock Section
             item {
                 Text(
@@ -534,7 +536,7 @@ fun SettingsScreen(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (hideByDefault) Color(0xFFEFF6FF) else Color(0xFFF1F5F9),
+                                    color = if (hideByDefault) HighDensityPrimaryContainer else Color(0xFFF1F5F9),
                                     modifier = Modifier.size(36.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
