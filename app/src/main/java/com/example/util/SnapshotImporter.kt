@@ -30,6 +30,7 @@ data class ImportPreview(
     val sipsCount: Int,
     val sampleHoldings: List<String>,
     val profileCount: Int,
+    val profileNames: List<String>,
     val addMissingOnly: Boolean,
     val months: List<String>
 )
@@ -42,7 +43,6 @@ object SnapshotImporter {
         }
         return owner
     }
-
 
     private fun validate(root: JSONObject): String {
         val month = YearMonth.parse(root.getString("snapshotId"))
@@ -74,7 +74,7 @@ object SnapshotImporter {
         val months = file.getJSONArray("portfolioMonths")
         require(months.length() in 1..1200) { "Check the number of statements." }
         val rows = (0 until months.length()).map { months.getJSONObject(it) }
-            .sortedBy { validate(it) }
+            .sortedBy { it.getString("snapshotId") }
         require(rows.map { it.getString("snapshotId") }.distinct().size == rows.size) { "Repeated month." }
         rows.forEachIndexed { index, row ->
             validate(row)
@@ -83,6 +83,43 @@ object SnapshotImporter {
             row.put("addMissingOnly", true)
         }
         return rows
+    }
+
+    private fun profileNames(file: JSONObject): Map<String, String> {
+        if (!file.has("profiles")) return emptyMap()
+        val rows = file.getJSONArray("profiles")
+        val names = mutableMapOf<String, String>()
+        for (i in 0 until rows.length()) {
+            val profile = rows.getJSONObject(i)
+            val id = profile.getString("id")
+            val name = profile.getString("name").trim()
+            require(id.isNotBlank() && name.isNotEmpty() && name.length <= 100 &&
+                names.put(id, name) == null) { "Invalid or repeated profile." }
+        }
+        return names
+    }
+
+    /** Keep device IDs. A unique matching name can reconnect an export after reinstallation. */
+    private suspend fun resolveProfiles(
+        repository: PortfolioRepository, names: Map<String, String>, destination: String?
+    ): Map<String, String> {
+        if (names.isEmpty()) return emptyMap()
+        val people = repository.portfolioDao.investors().first()
+        val resolved = names.mapValues { (id, name) ->
+            val existing = people.singleOrNull { it.id == id }
+            val matches = people.filter { it.name.trim().equals(name, ignoreCase = true) }
+            require(matches.size <= 1 && (existing == null || matches.isEmpty() || matches.single().id == id)) {
+                "Conflicting profiles for $name. Check the household names."
+            }
+            val target = existing?.id ?: matches.singleOrNull()?.id ?: id
+            require(destination == null || destination == target) { "Switch to Household to import multiple profiles." }
+            if (existing != null && (existing == Investor() || existing.name.matches(Regex("Imported profile [0-9]+")))) {
+                repository.portfolioDao.saveInvestor(existing.copy(name = name))
+            }
+            target
+        }
+        require(resolved.values.toSet().size == resolved.size) { "Two profiles would be combined." }
+        return resolved
     }
 
     private fun assetsInFile(root: JSONObject): Double {
@@ -97,7 +134,8 @@ object SnapshotImporter {
 
     fun parsePreview(jsonString: String): ImportPreview? {
         return try {
-            val statements = statements(JSONObject(jsonString.trim()))
+            val file = JSONObject(jsonString.trim())
+            val statements = statements(file)
             val root = statements.last()
             val snapshotId = root.getString("snapshotId")
             val snapshotLabel = root.optString("snapshotLabel", snapshotId)
@@ -121,6 +159,7 @@ object SnapshotImporter {
                 holdingsCount = statements.sumOf { it.optJSONArray("holdings")?.length() ?: 0 },
                 sipsCount = sipsArray.length(),
                 sampleHoldings = samples,
+                profileNames = profileNames(file).values.toList(),
                 profileCount = (statements.mapNotNull { it.optJSONArray("holdings") } + sipsArray).flatMap { array ->
                     (0 until array.length()).map { ownerFor(array.getJSONObject(it), null) }
                 }.distinct().size,
@@ -140,10 +179,20 @@ object SnapshotImporter {
         return try {
             val file = JSONObject(jsonString.trim())
             val months = statements(file)
+            val names = profileNames(file)
+            if (names.isNotEmpty()) {
+                val referenced = months.flatMap { statement ->
+                    listOfNotNull(statement.optJSONArray("holdings"), statement.optJSONArray("recurringSips")).flatMap { array ->
+                        (0 until array.length()).map { ownerFor(array.getJSONObject(it), destination = null) }
+                    }
+                }.toSet()
+                require(referenced == names.keys) { "Check profiles against holding and schedule owners." }
+            }
             repository.transaction {
                 com.example.data.local.DatabaseInitializer.ensureDefaultCategoriesExist(repository.db)
+                val profiles = resolveProfiles(repository, names, destination)
                 val results = months.asReversed().map { root ->
-                    importMonth(repository, root, destination, file.has("portfolioMonths"))
+                    importMonth(repository, root, destination, file.has("portfolioMonths"), names, profiles)
                 }
                 val latest = results.first()
                 val count = results.sumOf { it.holdingsCount }
@@ -159,18 +208,16 @@ object SnapshotImporter {
         }
     }
 
-
     private suspend fun importMonth(
-        repository: PortfolioRepository, root: JSONObject, destination: String?, history: Boolean
+        repository: PortfolioRepository, root: JSONObject, destination: String?, history: Boolean,
+        suppliedNames: Map<String, String>, profiles: Map<String, String>
     ): ImportResult {
         val snapshotId = root.getString("snapshotId")
         val snapshotLabel = root.optString("snapshotLabel", snapshotId)
         val totalPortfolioValue = assetsInFile(root)
 
         // Parse year and month
-        val parts = snapshotId.split("-")
-        val year = parts[0].toInt()
-        val month = parts[1].toInt()
+        val period = YearMonth.parse(snapshotId)
 
         // 1. Ensure snapshot entity exists
         val existingSnap = repository.getSnapshotById(snapshotId)
@@ -178,8 +225,8 @@ object SnapshotImporter {
             repository.saveSnapshot(
                 MonthlySnapshotEntity(
                     id = snapshotId,
-                    year = year,
-                    month = month,
+                    year = period.year,
+                    month = period.monthValue,
                     notes = "Imported from JSON on ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date())}",
                     updatedAt = System.currentTimeMillis()
                 )
@@ -198,14 +245,16 @@ object SnapshotImporter {
         val names = people.map { it.name }.toMutableSet()
         var nextProfile = 1
         suspend fun importOwner(row: JSONObject): String {
-            val id = ownerFor(row, destination)
+            val original = ownerFor(row, if (profiles.isEmpty()) destination else null)
+            val id = profiles[original] ?: original
             if (id !in owners) {
                 require(destination == null && id.length == 36 &&
                     runCatching { java.util.UUID.fromString(id).toString() == id }.getOrDefault(false)) {
                     "Unknown profile. Import a household snapshot or restore the full backup."
                 }
                 while ("Imported profile $nextProfile" in names) nextProfile++
-                val label = "Imported profile ${nextProfile++}"
+                val label = suppliedNames[original] ?: "Imported profile ${nextProfile++}"
+                require(names.none { it.equals(label, true) }) { "Repeated profile name." }
                 repository.portfolioDao.saveInvestor(Investor(id, label))
                 names.add(label)
                 owners.add(id)

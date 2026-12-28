@@ -27,10 +27,12 @@ internal fun LazyListScope.returnsReport(review: ReviewState, family: Household,
             if (now.ranked.isNotEmpty()) {
                 HorizontalDivider(color = edge)
                 Hint("Monthly comparison · ${now.ranked.size} of ${insights.investments.size} investments")
-                Metric("Net capital added", money(now.ranked.sumOf { it.capital.net }, true))
+                val estimated = now.ranked.count { it.capital.estimated }
+                Metric(if (estimated > 0) "Estimated net deposits" else "Net capital added", money(now.ranked.sumOf { it.capital.net }, true))
                 Metric("Gross income", precise(now.ranked.sumOf { it.gross }))
-                Metric("Gain after flows", money(now.gain, true))
-                Hint("Monthly gain removes net deposits and adds gross payouts. Missing flows may be estimated from changes in cost.")
+                Metric(if (estimated > 0) "Estimated monthly gain" else "Gain after flows", money(now.gain, true))
+                Hint("Monthly gain removes net deposits and adds gross payouts.")
+                if (estimated > 0) Hint("For $estimated of these holdings, deposits or withdrawals are estimated from changes in cost. Enter actual transactions to refine the result.")
             } else if (insights.investments.isNotEmpty()) Hint(review.comparisonHint())
             Hint(if (now.ranked.isEmpty()) "Ranked by percentage change since cost. This is a cumulative return."
                 else "Ranked by monthly return. Holdings without a comparison follow.")
@@ -56,7 +58,7 @@ internal fun LazyListScope.returnsReport(review: ReviewState, family: Household,
             val change = row.percent ?: cost?.percent
             Metric("${owner?.name ?: "Me"} · ${money(row.closing)}", status,
                 if (change == null) muted else if (change < 0) coral else green)
-            if (row.percent != null) Metric("Monthly gain", money(row.gain!!, true))
+            if (row.percent != null) Metric(if (row.capital.estimated) "Estimated monthly gain" else "Monthly gain", money(row.gain!!, true))
             if (cost != null) Metric("Since cost", money(cost.change, true))
             if (!CurrencyFormatter.isMasked) row.statementXirr?.let {
                 Metric("Statement XIRR", "${formatGrowthPercentage(it)} p.a.")

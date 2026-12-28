@@ -231,8 +231,9 @@ private fun ReviewHighlights(review: ReviewState, entry: () -> Unit, navigate: (
         CostSummary(review)
         HorizontalDivider(color = edge)
         if (now.ranked.isNotEmpty()) {
-            Metric("Monthly gain after flows", money(now.gain, true), if (now.gain < 0) coral else green)
-            Hint("Based on ${now.ranked.size} comparable investments. Includes gross payouts and excludes fresh capital.")
+            Metric(if (now.ranked.any { it.capital.estimated }) "Estimated monthly gain" else "Monthly gain after flows", money(now.gain, true), if (now.gain < 0) coral else green)
+            Hint("Based on ${now.ranked.size} of ${insights.investments.size} investments. Includes gross payouts and excludes fresh capital.")
+            if (now.ranked.any { it.capital.estimated }) Hint("Some deposits or withdrawals were estimated from changes in cost. Check the flows in Returns.")
         } else if (insights.sinceCost.isNotEmpty()) Hint(review.comparisonHint())
         val monthly = insights.monthly.isNotEmpty()
         val ranked = if (monthly) insights.monthly else insights.sinceCost

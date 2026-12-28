@@ -79,7 +79,8 @@ fun SnapshotImportDialog(
             Metric("Recurring items", data.sipsCount.toString())
             if (destination == null) {
                 Metric("Profiles in file", data.profileCount.toString())
-                Hint("New profile IDs get temporary names. Rename them in Review.")
+                if (data.profileNames.isEmpty()) Hint("New profile IDs get temporary names. Rename them in Review.")
+                else Hint("Profiles in file · " + data.profileNames.joinToString(" · "))
             }
             Metric("Assets in file", precise(data.totalValue), green)
             HorizontalDivider()

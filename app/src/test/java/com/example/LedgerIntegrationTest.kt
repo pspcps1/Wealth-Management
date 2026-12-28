@@ -141,6 +141,24 @@ class LedgerIntegrationTest {
         assertEquals(2, db.portfolioDao().investors().first().size)
     }
 
+    @Test fun profileDirectoryReusesLocalIdsAndNamesNewOwnersOnce() = runBlocking {
+        val id = "44444444-3333-4444-5555-666666666666"
+        db.portfolioDao().saveInvestor(Investor("local", "Second"))
+        val json = """{"profiles":[{"id":"self","name":"First"},{"id":"remote","name":"Second"},
+            {"id":"$id","name":"Third"}],"portfolioMonths":[
+            {"snapshotId":"2026-03","holdings":[
+              {"name":"Bank","categoryId":"bank_balance","ownerId":"self","currentValue":1},
+              {"name":"Bank","categoryId":"bank_balance","ownerId":"remote","currentValue":2},
+              {"name":"Bank","categoryId":"bank_balance","ownerId":"$id","currentValue":3}]}]}"""
+        assertEquals(listOf("First", "Second", "Third"), SnapshotImporter.parsePreview(json)!!.profileNames)
+        repeat(2) { assertTrue(SnapshotImporter.importSnapshotJson(repo, json).success) }
+        assertEquals(mapOf("self" to "First", "local" to "Second", id to "Third"),
+            db.portfolioDao().investors().first().associate { it.id to it.name })
+        assertEquals(mapOf("self" to 1.0, "local" to 2.0, id to 3.0),
+            repo.getAllAssetsList().associate { it.ownerId to it.initialInvestedAmount })
+        assertFalse(SnapshotImporter.importSnapshotJson(repo, json.replace("Third", "Second")).success)
+    }
+
     @Test fun conflictingHistoryRollsBackEveryMonthAndNewOwner() = runBlocking {
         val row = """{"categoryId":"bonds","name":"Alpha","currentValue":100}"""
         val owner = "22222222-3333-4444-5555-666666666666"
