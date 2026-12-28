@@ -1823,7 +1823,7 @@ fun ExpensesScreen(
                     val alreadyApplied = selectedCatId == matched.id
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (alreadyApplied) Color(0xFFECFDF5) else Color(0xFFEFF6FF),
+                        color = if (alreadyApplied) Color(0xFFECFDF5) else HighDensityPrimaryContainer,
                         border = BorderStroke(1.dp, if (alreadyApplied) Color(0xFF10B981) else Color(0xFF3B82F6)),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1842,7 +1842,7 @@ fun ExpensesScreen(
                             Icon(
                                 imageVector = Icons.Default.AutoFixHigh,
                                 contentDescription = "Smart category match",
-                                tint = if (alreadyApplied) Color(0xFF047857) else Color(0xFF1D4ED8),
+                                tint = if (alreadyApplied) Color(0xFF047857) else HighDensityOnPrimaryContainer,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
@@ -1853,7 +1853,7 @@ fun ExpensesScreen(
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (alreadyApplied) Color(0xFF047857) else Color(0xFF1D4ED8)
+                                color = if (alreadyApplied) Color(0xFF047857) else HighDensityOnPrimaryContainer
                             )
                         }
                     }

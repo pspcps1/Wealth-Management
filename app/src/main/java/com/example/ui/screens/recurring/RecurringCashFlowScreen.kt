@@ -195,7 +195,7 @@ fun RecurringCashFlowScreen(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text("BOND/FD INTEREST INFLOW", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
-                            Text(CurrencyFormatter.formatInr(uiState.summary.totalActiveInterestPayout) + " / mo", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                            Text(CurrencyFormatter.formatInr(uiState.summary.totalActiveInterestPayout) + " / mo", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = HighDensityPrimary)
                         }
                     }
                     Card(
@@ -217,8 +217,8 @@ fun RecurringCashFlowScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF)),
-                    border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                    colors = CardDefaults.cardColors(containerColor = HighDensityPrimaryContainer),
+                    border = BorderStroke(1.dp, HighDensityPillBorder)
                 ) {
                     Row(
                         modifier = Modifier
@@ -230,7 +230,7 @@ fun RecurringCashFlowScreen(
                         Icon(
                             imageVector = Icons.Default.AutoGraph,
                             contentDescription = null,
-                            tint = Color(0xFF2563EB),
+                            tint = HighDensityPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -238,7 +238,7 @@ fun RecurringCashFlowScreen(
                                 text = "Automated Cash Flow & Organic Return Engine",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1E40AF)
+                                color = HighDensityOnPrimaryContainer
                             )
                             Text(
                                 text = "Tracks recurring SIPs, RDs (monthly/quarterly/annual), and Bond/FD interest payouts. Historical comparisons auto-deduct injected capital for genuine appreciation.",
@@ -527,7 +527,7 @@ private fun RecurringFlowCard(
     val typeBadgeColor = when (flow.type) {
         "SIP" -> Color(0xFF8B5CF6)
         "RD" -> Color(0xFF0891B2)
-        "INTEREST_PAYOUT" -> Color(0xFF2563EB)
+        "INTEREST_PAYOUT" -> HighDensityPrimary
         "PRINCIPAL_PAYOUT" -> Color(0xFF059669)
         "SALARY" -> Color(0xFF10B981)
         "MEAL_COUPON" -> Color(0xFFF97316)
@@ -959,8 +959,8 @@ private fun RecurringFlowDialog(
                 if (isRdOrPayout && frequency != "MONTHLY" && parsedAmount > 0) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFFEFF6FF),
-                        border = BorderStroke(1.dp, Color(0xFFBFDBFE)),
+                        color = HighDensityPrimaryContainer,
+                        border = BorderStroke(1.dp, HighDensityPillBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -968,8 +968,8 @@ private fun RecurringFlowDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Monthly Equivalent Flow:", style = MaterialTheme.typography.labelSmall, color = Color(0xFF1E40AF))
-                            Text("≈ ${CurrencyFormatter.formatInr(normalizedMonthly)} / mo", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF1D4ED8))
+                            Text("Monthly Equivalent Flow:", style = MaterialTheme.typography.labelSmall, color = HighDensityOnPrimaryContainer)
+                            Text("≈ ${CurrencyFormatter.formatInr(normalizedMonthly)} / mo", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = HighDensityOnPrimaryContainer)
                         }
                     }
                 }

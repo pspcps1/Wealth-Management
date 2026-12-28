@@ -85,6 +85,21 @@ class ConnectedFinanceTest {
         assertNull(categoryPerformance(start,listOf(category),listOf(asset),series - "2024-05",emptyList()).single().annual)
     }
 
+    @Test fun entryXirrUsesTheEditedCloseAndRejectsAnUndatedSip() {
+        val fund = asset.copy(investmentDate = "2022-12-31")
+        val row = AssetMonthlyValueEntity(1, "2023-12", 11000.0, 10000.0)
+        val history = com.example.ui.screens.monthlyupdate.EntryHistory()
+        assertEquals(10.0, history.preview(fund, row).xirrPercentage!!, .01)
+        assertEquals(-5.0, history.preview(fund, row.copy(value = 9500.0)).xirrPercentage!!, .01)
+        val sip = row.copy(investedAmount = 11000.0, contributions = 1000.0)
+        assertNull(history.preview(fund, sip).xirrPercentage)
+        assertNull(history.preview(fund, row.copy(contributions = 500.0, withdrawals = 500.0)).xirrPercentage)
+        val dated = history.copy(trades = listOf(InvestmentTrade(assetId=1, date="2023-12-05", amount=1000.0)))
+        val result = dated.preview(fund, sip)
+        assertEquals(0.0, result.xirrPercentage!!, .01)
+        assertEquals(11000.0, result.totalInvested, .01)
+    }
+
     @Test fun datedTransactionsMatchIndependentXirrAndUndatedCashIsFlagged() {
         val trades = listOf(InvestmentTrade(assetId=1,date="2024-04-02",amount=4000.0),
             InvestmentTrade(assetId=1,date="2024-04-28",amount=1000.0),

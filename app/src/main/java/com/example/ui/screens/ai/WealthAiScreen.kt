@@ -878,13 +878,13 @@ fun McpPrivacyView(
     ) {
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF)),
-                border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                colors = CardDefaults.cardColors(containerColor = HighDensityPrimaryContainer),
+                border = BorderStroke(1.dp, HighDensityPillBorder)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.Hub, contentDescription = null, tint = Color(0xFF1D4ED8), modifier = Modifier.size(20.dp))
-                        Text("Model Context Protocol (MCP) Boundary", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = Color(0xFF1D4ED8)))
+                        Icon(Icons.Filled.Hub, contentDescription = null, tint = HighDensityOnPrimaryContainer, modifier = Modifier.size(20.dp))
+                        Text("Model Context Protocol (MCP) Boundary", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = HighDensityOnPrimaryContainer))
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(

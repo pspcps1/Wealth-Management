@@ -156,8 +156,14 @@ class WealthReviewTest {
         val asset = bond.copy(investmentDate = "2024-01-01", initialInvestedAmount = 1000.0)
         val value = AssetMonthlyValueEntity(1, "2024-12", 1050.0, 1000.0, contributions = 100.0, withdrawals = 100.0)
         val snapshots = listOf(MonthlySnapshotEntity("2024-12", 2024, 12))
-        val x = XirrEngine.calculateAssetXirr(asset, listOf(value), snapshots, 1050.0, "2024-12",
-            listOf(IncomeReceipt("x",1,"","2024-06-30","Interest",50.0,5.0,0.0)))
+        val receipts = listOf(IncomeReceipt("x",1,"","2024-06-30","Interest",50.0,5.0,0.0))
+        val undated = XirrEngine.calculateAssetXirr(asset, listOf(value), snapshots, 1050.0, "2024-12", receipts)
+        assertEquals(100.0, undated.absoluteGain, .01)
+        assertNull(undated.xirrPercentage)
+        val trades = listOf(InvestmentTrade(assetId=1, date="2024-12-02", amount=100.0),
+            InvestmentTrade(assetId=1, date="2024-12-27", amount=-100.0))
+        val x = XirrEngine.calculateAssetXirr(asset, listOf(value), snapshots, 1050.0, "2024-12", receipts, trades)
+        assertEquals(1100.0, x.totalInvested, .01)
         assertEquals(100.0, x.absoluteGain, .01)
         assertEquals(x.xirrPercentage!!, XirrEngine.calculateAggregatedXirr(listOf(x), "2024-12-31")!!,.01)
     }

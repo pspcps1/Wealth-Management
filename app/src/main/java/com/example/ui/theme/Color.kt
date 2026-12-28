@@ -1,10 +1,9 @@
 package com.example.ui.theme
 
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // Brand Accents
-val Emerald300 = Color(0xFFDBEAFE) // Crisp Ice-Blue for Hero Card labels
+val Emerald300 get() = Accent.current.tint
 val Emerald500 = Color(0xFF10B981)
 val Emerald400 = Color(0xFF34D399)
 val Emerald600 = Color(0xFF059669)
@@ -26,18 +25,18 @@ val Cyan400 = Color(0xFF22D3EE)
 val Purple500 = Color(0xFF8B5CF6)
 val Purple400 = Color(0xFFA78BFA)
 
-// Clean Modern Fintech Theme Tokens — Crisp Royal Blue, Indigo & Pure Snow White
-val HighDensityBg = Color(0xFFF8FAFC)
+// App surfaces and accents
+val HighDensityBg get() = Accent.current.background
 val HighDensitySurface = Color(0xFFFFFFFF)
 val HighDensitySurfaceVariant = Color(0xFFF1F5F9)
-val HighDensityPrimary = Color(0xFF2563EB)
+val HighDensityPrimary get() = Accent.current.primary
 val HighDensityOnPrimary = Color(0xFFFFFFFF)
-val HighDensityPrimaryContainer = Color(0xFFEFF6FF)
-val HighDensityOnPrimaryContainer = Color(0xFF1D4ED8)
-val HighDensityPillBorder = Color(0xFFBFDBFE)
-val HighDensitySecondary = Color(0xFF4F46E5)
-val HighDensitySecondaryContainer = Color(0xFFEEF2FF)
-val HighDensityOnSecondaryContainer = Color(0xFF3730A3)
+val HighDensityPrimaryContainer get() = Accent.current.tint
+val HighDensityOnPrimaryContainer get() = Accent.current.deep
+val HighDensityPillBorder get() = Accent.current.border
+val HighDensitySecondary get() = Accent.current.secondary
+val HighDensitySecondaryContainer get() = Accent.current.tint
+val HighDensityOnSecondaryContainer get() = Accent.current.secondary
 val HighDensityBorder = Color(0xFFE2E8F0)
 val HighDensityCardBorder = Color(0xFFE2E8F0)
 val HighDensityTextPrimary = Color(0xFF0F172A)
@@ -47,19 +46,17 @@ val HighDensityExpenseBorder = Color(0xFFFECACA)
 val HighDensityExpenseRed = Color(0xFFDC2626)
 val HighDensityIncomeGreen = Color(0xFF059669)
 
-// Hero Gradient Colors (Vibrant Royal Blue to Modern Indigo)
-val BrandHeroStart = Color(0xFF1D4ED8)
-val BrandHeroMid = Color(0xFF2563EB)
-val BrandHeroEnd = Color(0xFF4F46E5)
+// Hero gradient
+val BrandHeroStart get() = Accent.current.deep
+val BrandHeroMid get() = Accent.current.primary
+val BrandHeroEnd get() = Accent.current.secondary
 
-val BrandNavyStart = Color(0xFF1D4ED8)
-val BrandNavyMid = Color(0xFF2563EB)
-val BrandNavyEnd = Color(0xFF4338CA)
+val BrandNavyStart get() = Accent.current.deep
+val BrandNavyMid get() = Accent.current.primary
+val BrandNavyEnd get() = Accent.current.secondary
 
-val SovereignNavy = Color(0xFF1E40AF)
-val HeroCardGradient = Brush.linearGradient(
-    colors = listOf(BrandNavyStart, BrandNavyMid, BrandNavyEnd)
-)
+val SovereignNavy get() = Accent.current.deep
+val HeroCardGradient get() = Accent.current.gradient
 
 // Dark Luxury Fintech Theme
 val DarkBackground = Color(0xFF141218)
@@ -72,7 +69,7 @@ val DarkTextSecondary = Color(0xFFCAC4D0)
 val DarkTextMuted = Color(0xFF938F99)
 
 // Light High Density Theme
-val LightBackground = HighDensityBg
+val LightBackground get() = HighDensityBg
 val LightSurface = HighDensitySurface
 val LightSurfaceVariant = HighDensitySurfaceVariant
 val LightSurfaceElevated = Color(0xFFECE6F0)

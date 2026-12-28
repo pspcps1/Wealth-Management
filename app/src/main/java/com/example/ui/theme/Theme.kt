@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme = darkColorScheme(
@@ -29,7 +30,7 @@ private val DarkColorScheme = darkColorScheme(
     onError = Color(0xFF7F1D1D)
 )
 
-private val LightColorScheme = lightColorScheme(
+private fun lightPalette() = lightColorScheme(
     primary = HighDensityPrimary,
     onPrimary = HighDensityOnPrimary,
     primaryContainer = HighDensityPrimaryContainer,
@@ -59,7 +60,7 @@ fun WealthTrackerTheme(
     darkTheme: Boolean = false, // High Density Clean Aesthetic default
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = if (darkTheme) DarkColorScheme else remember(Accent.current) { lightPalette() }
 
     MaterialTheme(
         colorScheme = colorScheme,

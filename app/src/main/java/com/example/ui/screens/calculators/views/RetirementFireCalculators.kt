@@ -727,8 +727,8 @@ fun GratuityCalculatorView(prefillData: CalculatorAutoPrefillData) {
                 border = BorderStroke(1.dp, Color(0xFFE2E8F0))
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("STATUTORY GRATUITY PAYOUT", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), fontWeight = FontWeight.Bold, color = Color(0xFF4F46E5))
-                    Text(CurrencyFormatter.formatInr(gratuityAmount), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color(0xFF4F46E5))
+                    Text("STATUTORY GRATUITY PAYOUT", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), fontWeight = FontWeight.Bold, color = HighDensitySecondary)
+                    Text(CurrencyFormatter.formatInr(gratuityAmount), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = HighDensitySecondary)
                     HorizontalDivider(color = Color(0xFFE2E8F0))
                     MetricDetailRow("Eligibility Status", if (years >= 5.0) "✅ Eligible (>5 years)" else "⚠️ Minimum 5 years required for eligibility", if (years >= 5.0) Emerald500 else Color(0xFFDC2626))
                     MetricDetailRow("Tax-Exempt Ceiling", "Up to ₹20,00,000 under Section 10(10)")

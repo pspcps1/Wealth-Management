@@ -314,7 +314,7 @@ private fun InsuranceShieldBanner(summary: InsuranceShieldSummary) {
                 Surface(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFEFF6FF),
+                    color = HighDensityPrimaryContainer,
                     border = BorderStroke(1.dp, Color(0xFFDBEAFE))
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
@@ -323,7 +323,7 @@ private fun InsuranceShieldBanner(summary: InsuranceShieldSummary) {
                             text = if (summary.totalHealthCover > 0) CurrencyFormatter.formatInrCompact(summary.totalHealthCover) else "None",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF1D4ED8)
+                            color = HighDensityOnPrimaryContainer
                         )
                     }
                 }
@@ -1042,7 +1042,7 @@ private fun getInsuranceIcon(type: String): ImageVector {
 private fun getInsuranceColor(type: String): Color {
     return when (type) {
         "TERM_LIFE" -> Color(0xFF16A34A)
-        "HEALTH" -> Color(0xFF2563EB)
+        "HEALTH" -> HighDensityPrimary
         "MOTOR" -> Color(0xFFD97706)
         "CRITICAL_ILLNESS" -> Color(0xFFDC2626)
         "HOME_PROPERTY" -> Color(0xFF7C3AED)

@@ -194,6 +194,34 @@ class HomeScreenTest {
         capture(view, "cashflow")
     }
 
+    @Test fun colourPickerUpdatesMaterialAndSurvivesReload() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val accent = com.example.ui.theme.Accent
+        lateinit var view: android.view.View
+        var observed = Color.Transparent
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme {
+                val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary
+                androidx.compose.runtime.SideEffect { observed = primary }
+                Column(Modifier.fillMaxSize().background(com.example.ui.theme.HighDensityBg).padding(16.dp)) {
+                    com.example.ui.theme.AccentPicker()
+                }
+            }
+        }
+        try {
+            ui.onNodeWithTag("accent_PLUM").performClick().assertIsSelected()
+            ui.runOnIdle {
+                accent.load(app)
+                org.junit.Assert.assertEquals(com.example.ui.theme.Accent.PLUM.primary, observed)
+                org.junit.Assert.assertEquals(com.example.ui.theme.Accent.PLUM, accent.current)
+            }
+            capture(view, "appearance")
+        } finally {
+            accent.select(app, "LAGOON")
+        }
+    }
+
     @Test fun settingsSampleOpensOnCurrentBalancesAndExitsToOriginalPortfolio() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         com.example.util.AutoBackupManager.setAutoBackupConfigured(app, true)
@@ -242,6 +270,35 @@ class HomeScreenTest {
         ui.onNodeWithText("Forecast").performScrollTo().performClick()
         waitFor("Investment forecast")
         capture(view, "sample-forecast")
+        ui.onNodeWithTag("report_category_filter").performScrollTo().performClick()
+        ui.onNodeWithTag("report_filter_mutual_funds").performScrollTo().performClick()
+        waitFor("₹10,44,700")
+        ui.onNodeWithText("₹40,76,800").assertDoesNotExist()
+        ui.onNodeWithText("₹30,000").assertExists()
+        capture(view, "mf-forecast")
+        ui.onNodeWithTag("report_category_filter").performScrollTo().performClick()
+        ui.onNodeWithTag("report_filter_real_estate").performScrollTo().performClick()
+        waitFor("₹62,00,000")
+        ui.onNodeWithText("₹30,000").assertDoesNotExist()
+        ui.onNodeWithTag("report_category_filter").performScrollTo().performClick()
+        ui.onNodeWithTag("report_filter_mutual_funds").performScrollTo().performClick()
+        waitFor("₹10,44,700")
+        ui.onNodeWithText("Summary").performScrollTo().performClick()
+        waitFor("XIRR")
+        ui.onNodeWithText("₹1,05,24,800").assertDoesNotExist()
+        capture(view, "mf-summary")
+        ui.onNodeWithTag("report_filter_reset").performScrollTo().performClick()
+        waitFor("₹40,76,800")
+        ui.onNodeWithTag("nav_item_monthly_update").performScrollTo().performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithTag("btn_add_asset_top").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Mutual Funds (MF)"))
+        ui.onNodeWithText("Mutual Funds (MF)").performScrollTo().performClick()
+        ui.onNodeWithTag("entry_trades_3").performScrollTo()
+        ui.onNodeWithTag("entry_xirr_3").assert(hasAnyDescendant(hasText("p.a.", substring = true)))
+        capture(view, "mf-entry")
+        ui.onNodeWithTag("entry_trades_3").performClick()
+        waitFor("Transactions · $month")
+        ui.onNodeWithText("Cancel").performClick()
         ui.onNodeWithTag("nav_item_tax").performScrollTo().performClick()
         waitFor("Me")
         ui.onNodeWithText("Me").performClick()

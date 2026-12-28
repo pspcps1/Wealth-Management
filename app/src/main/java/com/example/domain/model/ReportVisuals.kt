@@ -6,7 +6,7 @@ import java.util.Locale
 internal class ReportVisuals(pack: ComprehensiveAnalyticsPack) {
     private val palette = listOf("#087F75", "#4563BD", "#D38022", "#9954BA", "#64748B")
     private val holdings = pack.portfolioReport.allHoldingsPerformance
-    private val categories = holdings.groupBy { it.categoryName }
+    private val categories = holdings.groupBy { if (pack.investmentCategory == null) it.categoryName else it.asset.name }
         .map { (label, items) -> label to items.sumOf { it.currentValue } }
         .filter { it.second > 0 }.sortedByDescending { it.second }
 
@@ -37,7 +37,7 @@ internal class ReportVisuals(pack: ComprehensiveAnalyticsPack) {
                 "#087F75", "No receipts"),
             CashBar("Investment deposits", actualInvestments, "#9954BA"),
             CashBar("Recorded expenses", recordedExpenses, "#D38022")
-        )
+        ).let { if (pack.investmentCategory == null) it else it.slice(1..2) }
     }
     val maxCash = cash.maxOf { it.amount ?: 0.0 }
 }

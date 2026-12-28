@@ -64,11 +64,11 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
     Line("1 month  /  12 months", "${pct(row.monthly)}  /  ${pct(row.annual)}")
 }
 
-@Composable internal fun CategoryDetails(rows: List<CategoryPerformance>) {
+@Composable internal fun CategoryDetails(rows: List<CategoryPerformance>, category: String? = null) {
     val total = rows.sumOf { it.value }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Block("Investment categories") {
-            Line("Including property", money(total))
+            Line(category ?: "Including property", money(total))
             Note("Monthly return uses the change less net deposits plus gross distributions, divided by opening value. Annual return links 12 monthly returns. A dash means the history is incomplete.")
         }
         rows.forEach { row ->
@@ -219,5 +219,18 @@ private fun pct(n: Double?) = n?.let { "%.2f%%".format(it) } ?: "—"
                 Bar(v / growth.max().coerceAtLeast(1.0))
             }
         }
+    }
+}
+
+@Composable internal fun InvestmentCashFlow(flow: com.example.domain.model.CashFlowDeepDiveReport) {
+    Block("Investment cash flow") {
+        Line("Planned contributions", money(flow.plannedInvestments))
+        Line("Recorded contributions", money(flow.actualInvestments))
+        Line("Gross payouts", money(flow.grossReceipts))
+        Line("TDS withheld", money(flow.withholding))
+        Line("Income after TDS", money(flow.grossReceipts - flow.withholding), sea)
+        Line("Principal returned", money(flow.principalReturned))
+        Line("Scheduled interest after TDS", money(flow.scheduledInterest))
+        Note("Only recorded receipts count as income. Principal is shown separately.")
     }
 }

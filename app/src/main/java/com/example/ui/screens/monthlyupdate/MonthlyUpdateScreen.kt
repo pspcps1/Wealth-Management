@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.AssetEntity
+import com.example.data.local.entity.AssetMonthlyValueEntity
+import com.example.domain.finance.countsForReturns
+import com.example.ui.screens.portfolio.TradeEditor
 import com.example.ui.components.CurrencyFormatter
 import com.example.util.GoalTagHelper
 import com.example.ui.components.DateFieldWithPicker
@@ -69,6 +72,12 @@ fun MonthlyUpdateScreen(
     var showMonthPicker by remember { mutableStateOf(false) }
     var showAddAssetDialog by remember { mutableStateOf(false) }
     var assetToEdit by remember { mutableStateOf<AssetEntity?>(null) }
+    var tradeAssetId by remember(state.selectedSnapshotId) { mutableStateOf<Long?>(null) }
+    state.assetEntries.firstOrNull { it.asset.id == tradeAssetId }?.let { entry ->
+        TradeEditor(entry.asset, state.selectedSnapshotId, entry.currentValueDouble, entry.investedAmountDouble,
+            MathExpressionEvaluator.evaluate(entry.contributions), MathExpressionEvaluator.evaluate(entry.withdrawals),
+            viewModel::trades, viewModel::record) { tradeAssetId = null }
+    }
     var showImportDialog by remember { mutableStateOf(false) }
     var showTransferDialog by remember { mutableStateOf(false) }
     var transferFromAssetId by remember { mutableStateOf<Long?>(null) }
@@ -896,7 +905,7 @@ fun MonthlyUpdateScreen(
                                                 if (evalInv != null) {
                                                     Surface(
                                                         shape = RoundedCornerShape(6.dp),
-                                                        color = Color(0xFFEFF6FF),
+                                                        color = HighDensityPrimaryContainer,
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .clip(RoundedCornerShape(6.dp))
@@ -925,6 +934,11 @@ fun MonthlyUpdateScreen(
                                                         }
                                                     }
                                                 }
+                                            }
+
+                                            if (entry.category.countsForReturns() && state.selectedSnapshotId.isNotEmpty()) {
+                                                EntryXirr(entry.asset, state.selectedSnapshotId, entry.history,
+                                                    entry.draft(state.selectedSnapshotId)) { tradeAssetId = entry.asset.id }
                                             }
 
                                             // Capital Flows (Contributions & Withdrawals) toggle & Individual Save Button Row
@@ -1221,8 +1235,9 @@ fun MonthlyUpdateScreen(
         var assetName by remember(editingAsset) { mutableStateOf(editingAsset?.name ?: "") }
         var selectedCatId by remember(editingAsset) { mutableStateOf(editingAsset?.categoryId ?: state.categories.firstOrNull()?.id ?: "mutual_funds") }
         var assetStatus by remember(editingAsset) { mutableStateOf(editingAsset?.status ?: "ACTIVE") }
-        var assetInvestmentDate by remember(editingAsset) {
-            mutableStateOf(editingAsset?.investmentDate?.ifEmpty { defaultStartDate } ?: defaultStartDate)
+        var assetInvestmentDate by remember(editingAsset, selectedCatId == "mutual_funds") {
+            mutableStateOf(editingAsset?.investmentDate?.takeIf { it.isNotBlank() }
+                ?: if (selectedCatId == "mutual_funds") "" else defaultStartDate)
         }
         var initialAmount by remember(editingAsset) {
             mutableStateOf(existingEntry?.enteredValue ?: "")
@@ -1285,7 +1300,9 @@ fun MonthlyUpdateScreen(
         val start = runCatching { LocalDate.parse(assetInvestmentDate.ifBlank { defaultStartDate }) }.getOrNull()
         val end = runCatching { LocalDate.parse(assetMaturityDate) }.getOrNull()
         val coupon = runCatching { LocalDate.parse(first) }.getOrNull()
-        val validTerms = start != null && (end == null && assetMaturityDate.isBlank() || end != null && end > start) &&
+        val validTerms = start != null && (selectedCatId != "mutual_funds" ||
+            (assetInvestmentDate.isNotBlank() && start <= LocalDate.now() &&
+                start.toString().take(7) <= state.selectedSnapshotId && (MathExpressionEvaluator.evaluate(initialInvested) ?: 0.0) > 0)) && (end == null && assetMaturityDate.isBlank() || end != null && end > start) &&
             (!periodic || first.isBlank() || coupon != null && coupon > start && (end == null || coupon <= end)) &&
             listOf(withholding, assetInterestRate, assetPrincipalPayoutPercent).all { (it.amount() ?: -1.0) in 0.0..100.0 } &&
             face.amount() != null
@@ -1555,7 +1572,7 @@ fun MonthlyUpdateScreen(
                                         initialAmount = newInv
                                     }
                                 },
-                                label = if (isMoneyLentCat) "Principal Amount Given (₹)" else "Invested Amount",
+                                label = if (isMoneyLentCat) "Principal Amount Given (₹)" else if (selectedCatId == "mutual_funds") "Opening purchase (₹) *" else "Invested Amount",
                                 placeholder = "e.g. 40000 + 10000",
                                 testTag = "input_modal_invested_amount",
                                 modifier = Modifier.fillMaxWidth()
@@ -1578,6 +1595,16 @@ fun MonthlyUpdateScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    if (selectedCatId == "mutual_funds" && state.selectedSnapshotId.isNotBlank()) {
+                        val cost = MathExpressionEvaluator.evaluate(initialInvested)
+                        val value = MathExpressionEvaluator.evaluate(initialAmount)
+                        val fund = (editingAsset ?: AssetEntity(categoryId = selectedCatId, name = assetName))
+                            .copy(investmentDate = assetInvestmentDate, initialInvestedAmount = cost ?: 0.0)
+                        val draft = existingEntry?.draft(state.selectedSnapshotId)
+                        EntryXirr(fund, state.selectedSnapshotId, existingEntry?.history ?: EntryHistory(),
+                            if (cost == null || cost <= 0 || value == null || assetInvestmentDate.isBlank()) null
+                            else draft?.copy(value = value) ?: AssetMonthlyValueEntity(fund.id, state.selectedSnapshotId, value, cost))
+                    }
                     if (isMoneyLentCat) {
                         // Dedicated Money Given / Lending Terms Card (With or Without Interest & Tenure)
                         Surface(

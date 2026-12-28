@@ -33,13 +33,18 @@ object ReportPackExporter {
             val sb = StringBuilder()
             sb.appendLine("Section,Metric / Holding,Category / Type,Baseline / Cost,Current / Actual,Change / Gain,Notes / Status")
 
+            val category = pack.investmentCategory
+            if (category != null) {
+                val label = category.replace('"', '’').replace(',', ' ')
+                sb.appendLine("Scope,Investment category,$label,,,,${pack.activeSnapshotLabel}")
+            }
             // 1. Wealth Summary
             val nw = pack.netWorthReport
             val attr = pack.netWorthAttribution
             val opening = pack.netWorthTrend.find { pack.hasOpeningBalance && it.label == pack.comparisonSnapshotLabel }
             sb.appendLine("1. Wealth,Total Assets,Assets,${opening?.totalAssets ?: ""},${nw.totalAssets},${opening?.let { nw.totalAssets - it.totalAssets } ?: ""},${pack.activeSnapshotLabel}")
-            sb.appendLine("1. Wealth,Total Liabilities,Liabilities,,${nw.totalLiabilities},,Current loans and card dues")
-            sb.appendLine("1. Wealth,Net Worth,Net Worth,${if (pack.hasOpeningBalance) attr.startingNetWorth else ""},${nw.trueNetWorth},${if (pack.hasOpeningBalance) attr.totalNetWorthChange else ""},${pack.activeSnapshotLabel}")
+            if (category == null) sb.appendLine("1. Wealth,Total Liabilities,Liabilities,,${nw.totalLiabilities},,Current loans and card dues")
+            if (category == null) sb.appendLine("1. Wealth,Net Worth,Net Worth,${if (pack.hasOpeningBalance) attr.startingNetWorth else ""},${nw.trueNetWorth},${if (pack.hasOpeningBalance) attr.totalNetWorthChange else ""},${pack.activeSnapshotLabel}")
             if (pack.hasOpeningBalance) {
                 sb.appendLine("1. Wealth,Change after deposits,Attribution,,${attr.marketMovementContribution},,${attr.periodLabel}")
                 sb.appendLine("1. Wealth,Net deposits,Attribution,,${attr.capitalAndSavingsContribution},,${attr.periodLabel}")
@@ -65,42 +70,44 @@ object ReportPackExporter {
                 }
             }
             with(pack.cashFlowReport) {
-                sb.appendLine("3. Cash Flow,Net salary,Recorded,,${salaryRecorded ?: ""},,Payslips")
+                if (category == null) sb.appendLine("3. Cash Flow,Net salary,Recorded,,${salaryRecorded ?: ""},,Payslips")
                 sb.appendLine("3. Cash Flow,Gross investment receipts,Recorded,,$grossReceipts,,$receiptCount receipts")
                 sb.appendLine("3. Cash Flow,TDS,Withheld,,$withholding,,Investment receipts")
                 sb.appendLine("3. Cash Flow,Net investment receipts,Recorded,,${grossReceipts - withholding},,After TDS")
                 sb.appendLine("3. Cash Flow,Principal returned,Recorded,,$principalReturned,,Excluded from income")
                 sb.appendLine("3. Cash Flow,Expected interest,Schedule,$scheduledInterest,,,After TDS")
-                sb.appendLine("3. Cash Flow,Expenses,Recorded,,$recordedExpenses,,Outflow")
+                if (category == null) sb.appendLine("3. Cash Flow,Expenses,Recorded,,$recordedExpenses,,Outflow")
                 sb.appendLine("3. Cash Flow,Investment deposits,Contributions,$plannedInvestments,$actualInvestments,,Monthly")
             }
             pack.investmentHistory.forEach {
                 sb.appendLine("2. Portfolio,Monthly value,${it.label},${it.investedValue},${it.portfolioValue},${it.portfolioValue - it.investedValue},Unrealised")
             }
 
-            // 4. Debt
-            pack.debtReport.rankedByInterestRate.forEach { r ->
-                sb.appendLine(
-                    "4. Debt,\"${r.loan.loanName}\",\"${r.loan.loanType}\",${r.loan.originalPrincipal},${r.loan.currentOutstanding},${r.monthlyInterestCost},\"Rate ${r.loan.interestRate}% | ${r.remainingMonths}m left\""
-                )
+            if (category == null) {
+                // 4. Debt
+                pack.debtReport.rankedByInterestRate.forEach { r ->
+                    sb.appendLine(
+                        "4. Debt,\"${r.loan.loanName}\",\"${r.loan.loanType}\",${r.loan.originalPrincipal},${r.loan.currentOutstanding},${r.monthlyInterestCost},\"Rate ${r.loan.interestRate}% | ${r.remainingMonths}m left\""
+                    )
+                }
+
+                // 5. Liquidity
+                val liq = pack.liquidityReport
+                sb.appendLine("5. Liquidity,Eligible Liquid Assets,Runway,0,${liq.emergencyReport.eligibleLiquidAssets},${liq.effectiveRunwayMonths},\"Target ${liq.emergencyReport.targetRunwayMonths} Months\"")
+
+                // 6. Goals
+                pack.goalsAndFireReport.goals.forEach { g ->
+                    sb.appendLine(
+                        "6. Goals,\"${g.bucket.goal.label}\",Goal,${g.bucket.targetAmount},${g.bucket.currentAllocatedValue},${g.fundingGap},\"${String.format(Locale.US, "%.1f%%", g.bucket.progressPercent)} | ${g.projectedCompletionLabel}\""
+                    )
+                }
+
+                // 7. Protection
+                val prot = pack.protectionReport
+                sb.appendLine("7. Protection,Total Life Cover,Term/Life,${prot.recommendedLifeCover},${prot.totalLifeCover},0,\"Adequacy ${String.format(Locale.US, "%.0f%%", prot.lifeCoverAdequacyPercent)}\"")
+                sb.appendLine("7. Protection,Total Health Cover,Health,0,${prot.totalHealthCover},0,\"Annual Premium ${prot.annualPremiumOutflow}\"")
+
             }
-
-            // 5. Liquidity
-            val liq = pack.liquidityReport
-            sb.appendLine("5. Liquidity,Eligible Liquid Assets,Runway,0,${liq.emergencyReport.eligibleLiquidAssets},${liq.effectiveRunwayMonths},\"Target ${liq.emergencyReport.targetRunwayMonths} Months\"")
-
-            // 6. Goals
-            pack.goalsAndFireReport.goals.forEach { g ->
-                sb.appendLine(
-                    "6. Goals,\"${g.bucket.goal.label}\",Goal,${g.bucket.targetAmount},${g.bucket.currentAllocatedValue},${g.fundingGap},\"${String.format(Locale.US, "%.1f%%", g.bucket.progressPercent)} | ${g.projectedCompletionLabel}\""
-                )
-            }
-
-            // 7. Protection
-            val prot = pack.protectionReport
-            sb.appendLine("7. Protection,Total Life Cover,Term/Life,${prot.recommendedLifeCover},${prot.totalLifeCover},0,\"Adequacy ${String.format(Locale.US, "%.0f%%", prot.lifeCoverAdequacyPercent)}\"")
-            sb.appendLine("7. Protection,Total Health Cover,Health,0,${prot.totalHealthCover},0,\"Annual Premium ${prot.annualPremiumOutflow}\"")
-
             // 8. Tax
             pack.taxReport.gainBuckets.forEach { b ->
                 sb.appendLine(

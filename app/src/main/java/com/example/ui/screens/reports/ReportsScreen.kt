@@ -278,6 +278,10 @@ fun ReportsScreen(
                     }
                 }
 
+                item {
+                    InvestmentFilter(uiState, viewModel::filterInvestments)
+                }
+
                 // 2. Scrollable 10-Tab Report Category Bar (Insights Hub + 9 Core Categories)
                 item {
                     Row(
@@ -353,7 +357,7 @@ fun ReportsScreen(
                                 isPrivacyMasked = isPrivacyMasked,
                                 onSelectCategory = { viewModel.selectCategoryTab(it) }
                             )
-                            ReportCategoryTab.CATEGORIES -> CategoryDetails(pack.performanceByCategory)
+                            ReportCategoryTab.CATEGORIES -> CategoryDetails(pack.performanceByCategory, pack.investmentCategory)
                             ReportCategoryTab.FORECAST -> pack.plan?.let { ProjectionPanel(it) }
                             ReportCategoryTab.WEALTH -> WealthReportSectionContent(
                                 pack = pack,
@@ -366,7 +370,9 @@ fun ReportsScreen(
                                 onUpdateTargetAllocations = { viewModel.updateTargetAllocations(it) },
                                 onResetTargetAllocations = { viewModel.resetDefaultTargetAllocations() }
                             )
-                            ReportCategoryTab.CASH_FLOW -> CashFlowReportSectionContent(
+                            ReportCategoryTab.CASH_FLOW -> if (pack.investmentCategory != null) {
+                                InvestmentCashFlow(pack.cashFlowReport)
+                            } else CashFlowReportSectionContent(
                                 pack = pack,
                                 isPrivacyMasked = isPrivacyMasked
                             )
@@ -400,8 +406,8 @@ fun ReportsScreen(
                             )
                             ReportCategoryTab.CUSTOM_ADHOC -> CustomAdhocReportSectionContent(
                                 pack = pack,
-                                categories = uiState.categories,
-                                assets = uiState.assets,
+                                categories = uiState.categories.filter { uiState.filterId == null || it.id == uiState.filterId },
+                                assets = uiState.assets.filter { uiState.filterId == null || it.categoryId == uiState.filterId },
                                 selectedCategoryIds = uiState.customSelectedCategoryIds,
                                 selectedAssetIds = uiState.customSelectedAssetIds,
                                 onToggleCategory = { viewModel.toggleCustomCategoryFilter(it) },
@@ -481,6 +487,41 @@ private fun PeriodDropdownBox(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun InvestmentFilter(state: ReportsUiState, choose: (String?) -> Unit) {
+    if (state.investmentOptions.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    val selected = state.investmentOptions.find { it.id == state.filterId }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().testTag("report_category_filter"),
+                    shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White)) {
+                    Icon(Icons.Default.FilterList, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(selected?.name ?: "All categories", Modifier.weight(1f))
+                    Icon(Icons.Default.ExpandMore, null)
+                }
+                DropdownMenu(expanded, { expanded = false }) {
+                    DropdownMenuItem({ Text("All categories") }, { expanded = false; choose(null) })
+                    state.investmentOptions.forEach { category ->
+                        DropdownMenuItem(text = { Text(category.name) },
+                            modifier = Modifier.testTag("report_filter_${category.id}"),
+                            onClick = { expanded = false; choose(category.id) })
+                    }
+                }
+            }
+            if (selected != null) IconButton({ choose(null) }, Modifier.testTag("report_filter_reset")) {
+                Icon(Icons.Default.Close, "Clear investment filter")
+            }
+        }
+        if (selected != null && state.activeCategory.profileOnly()) {
+            Text("This report and its exports use the full profile. Your investment filter resumes on the other tabs.",
+                style = MaterialTheme.typography.bodySmall, color = HighDensityTextSecondary)
         }
     }
 }

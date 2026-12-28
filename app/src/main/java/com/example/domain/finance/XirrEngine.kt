@@ -32,14 +32,16 @@ object XirrEngine {
         val entries = trades.filter { it.assetId == asset.id && it.date <= currentEvalDate }.sortedBy { it.date }
         val rows = historicalValues.filter { it.snapshotId <= currentEvalDate.take(7) }.sortedBy { it.snapshotId }
         val cost = rows.lastOrNull()?.investedAmount ?: asset.initialInvestedAmount
+        val income = receipts.filter { it.assetId == asset.id && it.receivedDate <= currentEvalDate &&
+            it.receivedDate >= asset.investmentDate }
+        // Cost is the remaining basis. Include received interest/dividends, never returned principal.
         fun incomplete(reason: String) = AssetXirrSummary(null, false, totalInvested = cost,
-            currentValue = currentValue, absoluteGain = currentValue - cost, message = reason)
+            currentValue = currentValue, absoluteGain = currentValue - cost + income.sumOf { it.gross }, message = reason)
         val first = rows.firstOrNull()
         val effectiveStartDate = asset.investmentDate.ifBlank { entries.firstOrNull()?.date.orEmpty() }
         if (runCatching { LocalDate.parse(effectiveStartDate) }.isFailure || effectiveStartDate > currentEvalDate)
             return incomplete("Add the purchase date to calculate XIRR.")
         val cashFlows = mutableListOf<CashFlowItem>()
-        val income = receipts.filter { it.assetId == asset.id && it.receivedDate in effectiveStartDate..currentEvalDate }
         val opening = asset.initialInvestedAmount.takeIf { it > 0 }
             ?: ((first?.investedAmount ?: 0.0) - (first?.contributions ?: 0.0)).coerceAtLeast(0.0)
         val boughtAtStart = entries.any { it.date == effectiveStartDate && it.amount > 0 } &&
@@ -49,6 +51,8 @@ object XirrEngine {
             cashFlows += CashFlowItem(effectiveStartDate, -opening)
         }
         val grouped = entries.groupBy { it.date.take(7) }
+        if (grouped.keys.any { key -> rows.none { it.snapshotId == key } })
+            return incomplete("Add a closing statement for each month with dated trades.")
         var previous = opening
         for (row in rows) {
             val month = row.snapshotId
@@ -69,7 +73,7 @@ object XirrEngine {
                 val openingRecorded = month == effectiveStartDate.take(7) && row.contributions == opening && row.investedAmount == opening
                 val added = if (openingRecorded) 0.0 else row.contributions
                 val removed = (row.withdrawals - principal).coerceAtLeast(0.0)
-                if (added != removed || (added == 0.0 && principal == 0.0 && row.investedAmount > 0 &&
+                if (added != 0.0 || removed != 0.0 || (principal == 0.0 && row.investedAmount > 0 &&
                         kotlin.math.abs(row.investedAmount - previous) > .005))
                     return incomplete("Enter transaction dates for $month to calculate XIRR.")
             }

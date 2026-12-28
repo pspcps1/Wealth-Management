@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 
@@ -69,6 +70,11 @@ object AutoBackupManager {
     private const val KEY_LAST_PATH = "key_last_backup_path"
     private const val CHANNEL_ID = "daily_portfolio_backup_channel"
     const val FOLDER_NAME = "portfolioBackup"
+    private val documentsPath = "${Environment.DIRECTORY_DOCUMENTS}/$FOLDER_NAME/"
+
+    private fun cleanupFailed(error: Exception) {
+        Log.w(TAG, "Backup cleanup incomplete, will retry after the next backup", error)
+    }
 
     private fun getPrefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -193,7 +199,7 @@ object AutoBackupManager {
     private fun saveToMediaStoreDocuments(
         context: Context,
         fileName: String,
-        content: String
+        content: ByteArray
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         return try {
@@ -202,8 +208,8 @@ object AutoBackupManager {
 
             // Check if file already exists in MediaStore
             val projection = arrayOf(MediaStore.MediaColumns._ID)
-            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-            val selectionArgs = arrayOf(fileName, "%Documents/$FOLDER_NAME%")
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?"
+            val selectionArgs = arrayOf(fileName, documentsPath, context.packageName)
             var targetUri: Uri? = null
 
             resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
@@ -217,7 +223,7 @@ object AutoBackupManager {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/$FOLDER_NAME")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, documentsPath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 targetUri = resolver.insert(collection, values)
@@ -225,13 +231,13 @@ object AutoBackupManager {
 
             if (targetUri != null) {
                 resolver.openOutputStream(targetUri!!, "rwt")?.use { out ->
-                    out.write(content.toByteArray(Charsets.UTF_8))
+                    out.write(content)
                     out.flush()
-                }
+                } ?: return false
                 val updateValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
-                resolver.update(targetUri!!, updateValues, null, null)
+                if (resolver.update(targetUri!!, updateValues, null, null) != 1) return false
                 Log.i(TAG, "Successfully wrote $fileName to MediaStore Documents/$FOLDER_NAME")
                 true
             } else {
@@ -243,12 +249,58 @@ object AutoBackupManager {
         }
     }
 
+    // Scoped storage may only expose public backups via MediaStore. Never target
+    // a similarly named directory, a manual export or a row owned by another app.
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun pruneDocuments(context: Context, today: LocalDate) {
+        try {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
+            val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
+                "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?"
+            val args = arrayOf(documentsPath, context.packageName)
+            val expired = mutableListOf<Pair<Long, String>>()
+            resolver.query(collection, columns, selection, args, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(1) ?: continue
+                    if (BackupHistory.expired(name, today)) expired.add(cursor.getLong(0) to name)
+                }
+            }
+            for ((id, name) in expired) {
+                try {
+                    resolver.delete(ContentUris.withAppendedId(collection, id),
+                        "$selection AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?", args + name)
+                } catch (e: Exception) {
+                    cleanupFailed(e)
+                }
+            }
+        } catch (e: Exception) {
+            cleanupFailed(e)
+        }
+    }
+
+    // A failed or interrupted write must not trigger rotation or truncate an existing file.
+    private fun writeLocal(folder: File, name: String, content: ByteArray): File {
+        check(folder.isDirectory || folder.mkdirs())
+        val temp = File.createTempFile("daily", ".tmp", folder)
+        try {
+            temp.writeBytes(content)
+            val target = File(folder, name)
+            check(temp.length() == content.size.toLong() && temp.renameTo(target))
+            return target
+        } finally {
+            temp.delete()
+        }
+    }
+
     /**
      * Returns all backup JSON files sorted from newest to oldest.
      */
     fun getBackupFiles(context: Context): List<BackupFileInfo> {
         val folders = getAllBackupFolders(context)
         val fileMap = mutableMapOf<String, File>()
+        val sourceTimes = mutableMapOf<String, Long>()
 
         // 1. Scan all local folders
         for (folder in folders) {
@@ -272,15 +324,18 @@ object AutoBackupManager {
                     MediaStore.MediaColumns.DATE_MODIFIED,
                     MediaStore.MediaColumns.SIZE
                 )
-                val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
-                val selectionArgs = arrayOf("%Documents/$FOLDER_NAME%", "%.json")
+                val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+                val selectionArgs = arrayOf(documentsPath, "%.json")
 
                 resolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
 
+                    val timeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
                     while (cursor.moveToNext()) {
-                        val name = cursor.getString(nameCol)
+                        val name = cursor.getString(nameCol) ?: continue
+                        if (name != File(name).name) continue
+                        val modified = cursor.getLong(timeCol) * 1000L
                         if (!fileMap.containsKey(name)) {
                             val id = cursor.getLong(idCol)
                             val uri = ContentUris.withAppendedId(collection, id)
@@ -292,9 +347,10 @@ object AutoBackupManager {
                                     FileOutputStream(tempFile).use { output ->
                                         input.copyTo(output)
                                     }
-                                }
+                                } ?: continue
                                 if (tempFile.exists() && tempFile.length() > 0) {
                                     fileMap[name] = tempFile
+                                    sourceTimes[name] = modified
                                 }
                             } catch (_: Exception) {}
                         }
@@ -308,8 +364,8 @@ object AutoBackupManager {
         val dateFormat = SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault())
 
         return fileMap.values
-            .sortedByDescending { it.lastModified() }
             .map { file ->
+                val timestamp = BackupHistory.timestamp(file.name, sourceTimes[file.name] ?: file.lastModified())
                 val size = file.length()
                 val sizeFormatted = when {
                     size < 1024 -> "$size B"
@@ -320,11 +376,11 @@ object AutoBackupManager {
                     file = file,
                     fileName = file.name,
                     folderPath = file.parentFile?.absolutePath ?: "Documents / $FOLDER_NAME",
-                    formattedDate = dateFormat.format(Date(file.lastModified())),
+                    formattedDate = if (timestamp > 0) dateFormat.format(Date(timestamp)) else "Unknown date",
                     sizeFormatted = sizeFormatted,
-                    timestamp = file.lastModified()
+                    timestamp = timestamp
                 )
-            }
+            }.sortedWith(compareByDescending<BackupFileInfo> { it.timestamp }.thenByDescending { it.fileName })
     }
 
     /**
@@ -345,7 +401,8 @@ object AutoBackupManager {
             )
         }
 
-        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val today = LocalDate.now()
+        val todayStr = today.toString()
         val lastDateStr = getPrefs(context).getString(KEY_LAST_DATE_STR, "")
 
         if (!force && todayStr == lastDateStr) {
@@ -365,59 +422,38 @@ object AutoBackupManager {
 
             var primarySavedFile: File? = null
 
-            // 1. Attempt Public MediaStore Documents save (visible in phone's Files app under Documents/portfolioBackup)
-            val mediaStoreSuccess = saveToMediaStoreDocuments(context, dailyFileName, backupJson)
-            saveToMediaStoreDocuments(context, latestFileName, backupJson)
-
-            // 2. Direct write to external app storage (guaranteed reliable on all Android versions)
-            try {
-                val extDir = context.getExternalFilesDir(null)?.let { File(it, FOLDER_NAME) }
-                if (extDir != null) {
-                    if (!extDir.exists()) extDir.mkdirs()
-                    val dailyExtFile = File(extDir, dailyFileName)
-                    FileOutputStream(dailyExtFile).use { it.write(backupJson.toByteArray(Charsets.UTF_8)) }
-                    val latestExtFile = File(extDir, latestFileName)
-                    FileOutputStream(latestExtFile).use { it.write(backupJson.toByteArray(Charsets.UTF_8)) }
-                    primarySavedFile = dailyExtFile
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed writing to externalFilesDir: ${e.message}")
+            val bytes = backupJson.toByteArray(Charsets.UTF_8)
+            check(bytes.isNotEmpty())
+            val mediaStoreSuccess = saveToMediaStoreDocuments(context, dailyFileName, bytes)
+            if (mediaStoreSuccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                saveToMediaStoreDocuments(context, latestFileName, bytes)
+                pruneDocuments(context, today)
             }
 
-            // 3. Direct write to public Documents/portfolioBackup if filesystem permissions allow
-            try {
-                val docsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), FOLDER_NAME)
-                if (!docsDir.exists()) docsDir.mkdirs()
-                if (docsDir.exists() && docsDir.canWrite()) {
-                    val publicFile = File(docsDir, dailyFileName)
-                    FileOutputStream(publicFile).use { it.write(backupJson.toByteArray(Charsets.UTF_8)) }
-                    val latestPublicFile = File(docsDir, latestFileName)
-                    FileOutputStream(latestPublicFile).use { it.write(backupJson.toByteArray(Charsets.UTF_8)) }
-                    primarySavedFile = publicFile
+            // Only rotate a location after saving today's dated copy there.
+            fun saveMirror(folder: File, rotate: Boolean = true) {
+                try {
+                    val saved = writeLocal(folder, dailyFileName, bytes)
+                    if (primarySavedFile == null) primarySavedFile = saved
+                    writeLocal(folder, latestFileName, bytes)
+                    if (rotate) BackupHistory.prune(folder, today, ::cleanupFailed)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Backup mirror unavailable: ${e.message}")
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Direct public Documents write skipped: ${e.message}")
             }
-
-            // 4. Mirror to internal private files directory for bulletproof safety
-            try {
-                val internalFolder = File(context.filesDir, FOLDER_NAME)
-                if (!internalFolder.exists()) internalFolder.mkdirs()
-                val mirrorDaily = File(internalFolder, dailyFileName)
-                FileOutputStream(mirrorDaily).use { it.write(backupJson.toByteArray(Charsets.UTF_8)) }
-                val mirrorLatest = File(internalFolder, latestFileName)
-                FileOutputStream(mirrorLatest).use { it.write(backupJson.toByteArray(Charsets.UTF_8)) }
-                if (primarySavedFile == null) {
-                    primarySavedFile = mirrorDaily
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Internal files write failed: ${e.message}")
+            context.getExternalFilesDir(null)?.let { saveMirror(File(it, FOLDER_NAME)) }
+            saveMirror(File(context.filesDir, FOLDER_NAME))
+            if (!mediaStoreSuccess) {
+                val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+                // On Android 10+ public deletion requires a verified MediaStore owner.
+                saveMirror(File(docs, FOLDER_NAME), rotate = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
             }
 
             if (primarySavedFile == null && !mediaStoreSuccess) {
                 throw IllegalStateException("Failed to write backup to any mobile storage location")
             }
 
+            BackupHistory.prune(File(context.cacheDir, FOLDER_NAME), today, ::cleanupFailed)
             val now = System.currentTimeMillis()
             val status = "Success: Backed up to $FOLDER_NAME ($todayStr)"
             val savedPath = primarySavedFile?.absolutePath ?: "Documents / $FOLDER_NAME / $dailyFileName"
@@ -535,9 +571,8 @@ object AutoBackupManager {
         }
     }
 
-    fun getState(context: Context): AutoBackupState {
+    fun getState(context: Context, files: List<BackupFileInfo> = getBackupFiles(context)): AutoBackupState {
         val prefs = getPrefs(context)
-        val files = getBackupFiles(context)
         val primaryFolder = getPrimaryBackupFolder(context)
 
         return AutoBackupState(

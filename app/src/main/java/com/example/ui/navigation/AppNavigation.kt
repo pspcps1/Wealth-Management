@@ -312,16 +312,16 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
                     }
                 }
             } else if ((isMainTab && currentRoute != Screen.Review.route) || currentRoute == Screen.RecurringFlows.route) {
-                Surface(color = Color(0xFFE9F6F2)) {
+                Surface(color = HighDensityPrimaryContainer) {
                     Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 44.dp)
                         .clickable { profilePicker = true }.testTag("switch_profile")
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.People, null, tint = Color(0xFF086D62), modifier = Modifier.size(19.dp))
+                        Icon(Icons.Default.People, null, tint = HighDensityPrimary, modifier = Modifier.size(19.dp))
                         Text(person?.name ?: "Household", Modifier.weight(1f), fontWeight = FontWeight.Bold,
-                            color = Color(0xFF10443E), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (owner == null) "All profiles" else "Switch profile", color = Color(0xFF086D62), fontSize = 13.sp)
-                        Icon(Icons.Default.ExpandMore, "Switch profile", tint = Color(0xFF086D62))
+                            color = HighDensityOnPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (owner == null) "All profiles" else "Switch profile", color = HighDensityPrimary, fontSize = 13.sp)
+                        Icon(Icons.Default.ExpandMore, "Switch profile", tint = HighDensityPrimary)
                     }
                 }
             }

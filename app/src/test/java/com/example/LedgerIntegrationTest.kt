@@ -8,6 +8,7 @@ import com.example.data.local.DatabaseInitializer
 import com.example.data.local.entity.*
 import com.example.data.repository.*
 import com.example.util.*
+import com.example.ui.theme.Accent
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -394,7 +395,11 @@ class LedgerIntegrationTest {
         db.storeDocument(app, android.net.Uri.fromFile(source), key)
         val profile = UserProfile("Demo", profileImagePath = photo.absolutePath)
         val settings = com.example.domain.model.FireSettings(inflationRate = 4.25)
+        Accent.select(app, "PLUM")
         val backup = CloudBackupManager.createFullBackupJson(PortfolioRepository(db, "parent"), profile, settings, app)
+        Accent.select(app, "BLUE")
+        val months = repo.getAllSnapshotsList().toSet()
+        assertEquals(8, months.size)
         val values = repo.getAllAssetValuesList().toSet()
         val trades = dao.tradeList()
         val original = source.readBytes()
@@ -406,6 +411,8 @@ class LedgerIntegrationTest {
             val result = CloudBackupManager.restoreFullBackupJson(target, backup, user, fire)
             assertTrue(result.message, result.success)
             assertEquals(3,copy.portfolioDao().investors().first().size)
+            assertEquals(Accent.PLUM, Accent.current)
+            assertEquals(months, target.getAllSnapshotsList().toSet())
             assertEquals(values, target.getAllAssetValuesList().toSet())
             assertEquals(8, target.getAllCreditCardStatementsList().size)
             assertFalse(target.getAllSnapshotsList().first().isReviewed)
@@ -421,6 +428,7 @@ class LedgerIntegrationTest {
             assertFalse(CloudBackupManager.restoreFullBackupJson(target,broken,user,fire).success)
             assertTrue(target.getAllAssetsList().any { it.name == "Keep" })
         } finally {
+            Accent.select(app, "LAGOON")
             copy.close()
         }
     }
