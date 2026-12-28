@@ -186,15 +186,15 @@ fun AutoBackupPermissionPromptDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FeatureBullet(
                         icon = Icons.Default.Lock,
-                        text = "100% Private & Local — Never uploaded to any external server"
+                        text = "Unencrypted files may appear in shared Documents"
                     )
                     FeatureBullet(
                         icon = Icons.Default.Restore,
-                        text = "Instant 1-Click Restore if you reset app data or switch phones"
+                        text = "Save a separate export before resetting or switching phones"
                     )
                     FeatureBullet(
                         icon = Icons.Default.DateRange,
-                        text = "Runs silently once per day in the background"
+                        text = "Keeps 15 days of daily backups, updated on first launch each day"
                     )
                 }
             }
@@ -271,6 +271,7 @@ private fun FeatureBullet(
 @Composable
 fun BrowseBackupFilesDialog(
     backupFiles: List<BackupFileInfo>,
+    loading: Boolean,
     onDismiss: () -> Unit,
     onRestoreFile: (File) -> Unit,
     onShareFile: (File) -> Unit
@@ -319,13 +320,13 @@ fun BrowseBackupFilesDialog(
                         }
                         Column {
                             Text(
-                                text = "portfolioBackup Folder",
+                                text = "Device backups",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF0F172A)
                             )
                             Text(
-                                text = "${backupFiles.size} backups available on device",
+                                text = if (loading) "Checking device storage…" else "${backupFiles.size} backups · Newest first",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF64748B)
                             )
@@ -338,7 +339,9 @@ fun BrowseBackupFilesDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                if (backupFiles.isEmpty()) {
+                if (loading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } else if (backupFiles.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -437,7 +440,7 @@ fun BrowseBackupFilesDialog(
                         }
                     }
                     Text(
-                        text = "This will update your snapshots, assets, valuations, SIPs, loans, and insurance records from this backup.",
+                        text = "A full backup replaces all profiles and months after saving a private recovery copy. Older formats merge records.",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                         color = Color(0xFF64748B)
                     )

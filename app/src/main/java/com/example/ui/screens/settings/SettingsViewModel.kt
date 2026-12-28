@@ -28,6 +28,7 @@ data class SettingsUiState(
     val isAutoSyncEnabled: Boolean = true,
     val lastAutoSyncTime: Long = 0L,
     val autoBackupState: com.example.util.AutoBackupState? = null,
+    val loadingBackups: Boolean = false,
     val backupFiles: List<com.example.util.BackupFileInfo> = emptyList()
 )
 
@@ -53,7 +54,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             repository.ensureDefaults()
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { refreshAutoBackupState() }
+            refreshAutoBackupState()
             profileRepository.userProfile.collect { profile ->
                 _uiState.update { it.copy(userProfile = profile) }
             }
@@ -256,11 +257,19 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private var backupRefresh: kotlinx.coroutines.Job? = null
+
     fun refreshAutoBackupState() {
-        val app = getApplication<Application>()
-        val state = com.example.util.AutoBackupManager.getState(app)
-        val files = com.example.util.AutoBackupManager.getBackupFiles(app)
-        _uiState.update { it.copy(autoBackupState = state, backupFiles = files) }
+        backupRefresh?.cancel()
+        _uiState.update { it.copy(loadingBackups = true) }
+        backupRefresh = viewModelScope.launch {
+            val app = getApplication<Application>()
+            val (state, files) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val files = com.example.util.AutoBackupManager.getBackupFiles(app)
+                com.example.util.AutoBackupManager.getState(app, files) to files
+            }
+            _uiState.update { it.copy(autoBackupState = state, backupFiles = files, loadingBackups = false) }
+        }
     }
 
     fun setDailyAutoBackupEnabled(enabled: Boolean) {
