@@ -91,6 +91,32 @@ class HomeScreenTest {
         ui.onNodeWithText("Automatic monthly credits").assertIsDisplayed()
     }
 
+    @Test fun reviewSingleStatementUsesCostAndShowsStatementXirr() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val repo = freshPortfolio(app)
+        val month = YearMonth.now()
+        val file = """{"snapshotId":"$month","holdings":[
+            {"name":"Index fund","categoryId":"mutual_funds","investedAmount":200000,
+            "currentValue":225000,"xirrPercent":9.75}]}"""
+        runBlocking { check(com.example.util.SnapshotImporter.importSnapshotJson(repo, file).success) }
+        FinancialPrivacyManager.setHideByDefault(app, false)
+        FinancialPrivacyManager.setAmountsVisible(true)
+        lateinit var view: android.view.View
+        ui.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            WealthTrackerTheme { MainAppContainer() }
+        }
+        ui.waitUntil(30000) { ui.onAllNodesWithTag("open_review").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("open_review").performClick()
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Unrealised gain / loss").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Monthly gain after flows").assertDoesNotExist()
+        capture(view, "review-summary")
+        ui.onNodeWithText("Returns").performClick()
+        ui.onNodeWithText("Statement XIRR").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Monthly gain").assertDoesNotExist()
+        capture(view, "review-returns")
+    }
+
     private fun capture(view: android.view.View, filename: String) = ui.runOnIdle {
             val screen = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
             view.draw(android.graphics.Canvas(screen))
