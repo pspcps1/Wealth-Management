@@ -271,7 +271,9 @@ internal fun CostSummary(review: ReviewState) {
     Metric("Remaining cost", money(insights.totalCost))
     val percent = if (CurrencyFormatter.isMasked) "" else "  ·  ${CurrencyFormatter.formatGrowthPercentage(insights.returnOnCost)}"
     Metric("Unrealised gain / loss", money(insights.unrealised, true) + percent, if (insights.unrealised < 0) coral else green)
-    Hint("${insights.sinceCost.size} investments · value minus remaining cost. Excludes payouts and carried balances.")
+    val count = insights.sinceCost.size
+    val coverage = if (count == 1) "1 investment" else "$count investments"
+    Hint("$coverage · value minus remaining cost. Excludes payouts and carried balances.")
 }
 
 @Composable
