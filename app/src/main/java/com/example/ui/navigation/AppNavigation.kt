@@ -445,6 +445,8 @@ private fun PortfolioNavigation(settingsViewModel: SettingsViewModel, demo: Demo
                     dashboardViewModel.selectSnapshot(date)
                 }
                 DashboardScreen(
+                    recapLabel = person?.name ?: "Household",
+                    demo = demo != null,
                     householdDebt = family.debts,
                     onImport = { importing = true },
                     onReview = { navController.navigate(Screen.Review.route) { launchSingleTop = true } },

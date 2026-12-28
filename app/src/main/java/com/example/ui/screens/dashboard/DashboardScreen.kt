@@ -55,6 +55,8 @@ fun DashboardScreen(
     onNavigateToInsurance: () -> Unit = {},
     onNavigateToCashbackRefund: () -> Unit = {},
     onNavigateToMoneyLent: () -> Unit = {},
+    recapLabel: String = "Household",
+    demo: Boolean = false,
     onNavigateToReports: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -108,14 +110,7 @@ fun DashboardScreen(
                             .clickable { showProfileDialog = true }
                             .testTag("btn_open_profile_dashboard")
                     ) {
-                        // User Avatar Chip / Logo with live initials or photo
-                        UserAvatarView(
-                            userProfile = state.userProfile,
-                            size = 42.dp,
-                            fontSize = 15.sp,
-                            showEditBadge = false,
-                            onClick = { showProfileDialog = true }
-                        )
+                        RecapAvatar(viewModel, state.userProfile, recapLabel, demo) { showProfileDialog = true }
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.ensureActive
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -65,6 +66,15 @@ class DashboardViewModel @JvmOverloads constructor(application: Application, pri
 ) : AndroidViewModel(application) {
 
     private val repository = PortfolioRepository(db, scopeOwner)
+    internal val recapOwner get() = scopeOwner ?: "household"
+
+    internal fun recap(period: java.time.YearMonth) = combine(
+        repository.getAllAssets(), db.portfolioDao().getAllValues(), repository.getAllCategories(),
+        db.portfolioDao().observeReceipts(), repository.getAllRecurringCashFlows()
+    ) { assets, values, categories, receipts, rules ->
+        buildRecap(period, scopeOwner, ReviewLedger(assets, values, categories, receipts), categories, rules)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+
     private val profileRepository = UserProfileRepository(application)
     private val fireSettingsRepository = FireSettingsRepository(application)
     private val loanRepository = LoanRepository(db.loanDao(), scopeOwner)
