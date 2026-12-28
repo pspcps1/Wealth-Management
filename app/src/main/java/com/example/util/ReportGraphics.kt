@@ -35,7 +35,7 @@ internal object ReportGraphics {
                         drawColor(Color.WHITE)
                         content()
                         line(808f)
-                        label("PRIVATE     /     ${pack.activeSnapshotLabel}     /     INR", 34f, 825f, 9f, slate)
+                        label("${pack.investmentCategory ?: "PRIVATE"}     /     ${pack.activeSnapshotLabel}     /     INR", 34f, 825f, 9f, slate)
                         label("0$number", 559f, 825f, 9f, navy, right = true)
                     }
                 } finally { pdf.finishPage(page) }
@@ -68,7 +68,7 @@ internal object ReportGraphics {
         val perf = pack.portfolioReport.performance
         val flow = pack.cashFlowReport
         drawRect(0f, 0f, 595f, 154f, paint(navy))
-        label("PORTFOLIO    /    ${pack.activeSnapshotLabel.uppercase(Locale.US)}", 34f, 35f, 11f, Color.CYAN, true)
+        label("${pack.investmentCategory ?: "PORTFOLIO"}    /    ${pack.activeSnapshotLabel.uppercase(Locale.US)}", 34f, 35f, 11f, Color.CYAN, true)
         label(money(perf.currentPortfolioValue), 34f, 78f, 31f, Color.WHITE, true)
         listOf("Investment cost" to perf.investedCapital, "Unrealised gain or loss" to perf.unrealizedGain,
             "Total assets" to pack.netWorthReport.totalAssets).forEachIndexed { i, (name, value) ->
@@ -141,6 +141,26 @@ internal object ReportGraphics {
             label(name, 34f, y, width = 340f)
             label(value, 560f, y, 11f, navy, true, 180f, true)
             y += 27f
+        }
+        if (pack.investmentCategory != null) {
+            val performance = pack.portfolioReport.performance
+            row("Value", money(performance.currentPortfolioValue))
+            row("Cost", money(performance.investedCapital))
+            row("XIRR", performance.xirrPercent?.let { "%.2f%% p.a.".format(it) } ?: "Unavailable")
+            val selected = pack.performanceByCategory.firstOrNull()
+            row("One month", selected?.monthly?.let { "%.2f%%".format(it) } ?: "Unavailable")
+            row("Twelve months", selected?.annual?.let { "%.2f%%".format(it) } ?: "Unavailable")
+            line(554f)
+            label("Forecast at 8% per year", 34f, 588f, 17f, navy, true)
+            y = 621f
+            pack.plan?.let { plan ->
+                for (years in listOf(2, 5, 10)) {
+                    val end = plan.project(years, 8.0).last()
+                    row("$years years   /   New deposits ${money(end.deposits)}", money(end.value))
+                }
+            }
+            label("Includes scheduled deposits at month end. Actual returns may vary.", 34f, 755f, 10f, slate)
+            return
         }
         with(pack.netWorthReport) {
             row("Total assets", money(totalAssets))

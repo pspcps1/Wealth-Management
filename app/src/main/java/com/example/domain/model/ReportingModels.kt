@@ -281,6 +281,7 @@ data class CustomAdhocFilteredReport(
 )
 
 data class ComprehensiveAnalyticsPack(
+    val investmentCategory: String? = null,
     val performanceByCategory: List<com.example.domain.finance.CategoryPerformance> = emptyList(),
     val plan: com.example.domain.finance.Planning? = null,
     val activeSnapshotLabel: String = "",

@@ -40,11 +40,15 @@ internal fun VisualSummary(pack: ComprehensiveAnalyticsPack, masked: Boolean, op
     val flow = pack.cashFlowReport
     val performance = pack.portfolioReport.performance
     fun money(value: Double) = FinancialPrivacyManager.formatInr(value, masked)
-    Panel("Investments · ${pack.activeSnapshotLabel}") {
+    Panel("${pack.investmentCategory ?: "Investments"} · ${pack.activeSnapshotLabel}") {
         Text(money(performance.currentPortfolioValue), color = ocean, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         if (pack.carriedCount > 0) Hint("${pack.carriedCount} balances carried forward · confirm in Entry")
         if (!masked && charts.allocation.isNotEmpty()) AllocationRing(charts.allocation)
-        Metric("Total assets", money(pack.netWorthReport.totalAssets))
+        if (pack.investmentCategory == null) Metric("Total assets", money(pack.netWorthReport.totalAssets))
+        else {
+            Metric("XIRR", if (masked) "•••" else performance.xirrPercent?.let { "%.2f%% p.a.".format(it) } ?: "Needs dated flows")
+            Metric("1 month", if (masked) "•••" else pack.performanceByCategory.firstOrNull()?.monthly?.let { "%.2f%%".format(it) } ?: "—")
+        }
         if (pack.netWorthReport.totalLiabilities > 0) {
             Metric("Liabilities", money(pack.netWorthReport.totalLiabilities))
             Metric("Net worth", money(pack.netWorthReport.trueNetWorth))

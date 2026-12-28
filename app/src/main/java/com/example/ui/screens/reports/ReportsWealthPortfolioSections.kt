@@ -186,7 +186,7 @@ fun WealthReportSectionContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "TRUE NET WORTH (${pack.activeSnapshotLabel.uppercase(Locale.US)})",
+                        text = (if (pack.investmentCategory == null) "TRUE NET WORTH" else "CATEGORY VALUE") + " (${pack.activeSnapshotLabel.uppercase(Locale.US)})",
                         style = MaterialTheme.typography.labelSmall,
                         color = Teal400,
                         fontWeight = FontWeight.Bold
@@ -548,13 +548,13 @@ fun PortfolioReportSectionContent(
         }
 
         // 2C. Target Asset Allocation & Tax-Smart SIP Rebalancing Worksheet
-        if (rebalance.buckets.isEmpty() && targetAllocations.isNotEmpty()) {
+        if (pack.investmentCategory == null && rebalance.buckets.isEmpty() && targetAllocations.isNotEmpty()) {
             Panel("Allocation targets") {
                 Hint("Set your preferred mix to see how your current holdings compare. No target is assumed.")
                 OutlinedButton({ showEditTargetsDialog = true }, Modifier.fillMaxWidth()) { Text("Set my targets") }
             }
         }
-        if (rebalance.buckets.isNotEmpty()) {
+        if (pack.investmentCategory == null && rebalance.buckets.isNotEmpty()) {
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),

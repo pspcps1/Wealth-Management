@@ -13,6 +13,8 @@ import com.example.data.repository.PortfolioRepository
 import com.example.data.repository.RebalanceTargetsRepository
 import com.example.domain.engine.ReportingAnalyticsEngine
 import com.example.domain.model.*
+import com.example.domain.finance.countsForReturns
+import com.example.domain.finance.investmentTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +35,8 @@ data class ReportsUiState(
     val portfolioViews: List<PortfolioViewEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val assets: List<AssetEntity> = emptyList(),
+    val investmentOptions: List<CategoryEntity> = emptyList(),
+    val filterId: String? = null,
     val selectedView: PortfolioViewEntity? = null,
     val activeCategory: ReportCategoryTab = ReportCategoryTab.INSIGHTS,
     val timeGranularity: ReportTimeGranularity = ReportTimeGranularity.MONTHLY,
@@ -47,7 +51,15 @@ data class ReportsUiState(
     val customSelectedAssetIds: Set<Long> = emptySet(),
     val targetAllocations: List<TargetAllocationBucket> = ReportingAnalyticsEngine.defaultTargetAllocations(),
     val analyticsPack: ComprehensiveAnalyticsPack? = null
-)
+) {
+    val activeFilter get() = investmentOptions.find { it.id == filterId }
+        ?.takeUnless { activeCategory.profileOnly() }
+}
+
+// These reports require the entire profile. Allocating all debt to one investment
+// would distort debt ratios, insurance needs, emergency coverage and FIRE.
+internal fun ReportCategoryTab.profileOnly() = this in setOf(ReportCategoryTab.DEBT,
+    ReportCategoryTab.PROTECTION, ReportCategoryTab.LIQUIDITY, ReportCategoryTab.GOALS_FIRE)
 
 class ReportsViewModel @JvmOverloads constructor(application: Application, private val scopeOwner: String? = null,
     private val db: AppDatabase = AppDatabase.getInstance(application)
@@ -112,6 +124,10 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                 val views = core.b
                 val categories = core.c
                 val assets = core.d
+                val options = categories.filter { category ->
+                    category.countsForReturns() && (assets.any { it.categoryId == category.id } ||
+                        core.e.any { it.assetId == null && it.categoryId == category.id && it.type in investmentTypes })
+                }.sortedBy { it.name.lowercase() }
 
                 val sorted = snapshots.sortedWith(compareBy({ it.year }, { it.month }))
                 val currentState = _uiState.value
@@ -149,6 +165,8 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                         categories = categories,
                         assets = assets,
                         selectedView = activeView,
+                        investmentOptions = options,
+                        filterId = it.filterId?.takeIf { id -> options.any { category -> category.id == id } },
                         targetAllocations = rebalanceTargetsRepository.targets.value,
                         periodAId = pA,
                         periodBId = pB
@@ -161,7 +179,18 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
     }
 
     fun selectCategoryTab(tab: ReportCategoryTab) {
+        val old = uiState.value.activeFilter
         _uiState.update { it.copy(activeCategory = tab) }
+        if (old != uiState.value.activeFilter) recomputeAnalyticsPack()
+    }
+
+    fun filterInvestments(id: String?) {
+        _uiState.update {
+            it.copy(filterId = id, activeCategory = if (id != null && it.activeCategory.profileOnly())
+                ReportCategoryTab.INSIGHTS else it.activeCategory,
+                customSelectedCategoryIds = emptySet(), customSelectedAssetIds = emptySet())
+        }
+        recomputeAnalyticsPack()
     }
 
     fun selectTimeGranularity(granularity: ReportTimeGranularity) {
@@ -291,21 +320,28 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
             val state = _uiState.value
             val pA = state.periodAId
             val pB = state.periodBId
-            val view = state.selectedView
+            val filter = state.activeFilter
+            val view = filter?.let { PortfolioViewEntity("report_filter", it.name, includedCategoryIds = it.id) }
+                ?: state.selectedView
 
             if (pB.isEmpty() || state.snapshots.isEmpty()) {
                 _uiState.update { it.copy(isLoading = false) }
                 return@launch
             }
 
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true,
+                analyticsPack = it.analyticsPack?.takeIf { pack -> pack.investmentCategory == filter?.name }) }
 
             val result = withContext(Dispatchers.Default) {
                 val allSnapshots = repository.getAllSnapshotsList()
-                val allCategories = repository.getAllCategoriesList()
-                val allAssets = repository.getAllAssetsList()
-                val allValues = repository.getAllAssetValuesList()
-                val allRecurring = repository.getAllRecurringCashFlowsList()
+                val allCategories = filter?.let { listOf(it) } ?: repository.getAllCategoriesList()
+                val allAssets = repository.getAllAssetsList().filter { filter == null || it.categoryId == filter.id }
+                val ids = allAssets.mapTo(hashSetOf()) { it.id }
+                val allValues = repository.getAllAssetValuesList().filter { it.assetId in ids }
+                val allRecurring = repository.getAllRecurringCashFlowsList().filter { rule ->
+                    filter == null || (rule.type in investmentTypes + setOf("INTEREST_PAYOUT", "PRINCIPAL_PAYOUT") &&
+                        (rule.assetId?.let { it in ids } ?: (rule.categoryId == filter.id)))
+                }
                 val allLoans = db.loanDao().getAllLoansList().filter { scopeOwner == null || it.ownerId == scopeOwner }
                 val allCards = db.creditCardDao().getAllCardsList().filter { scopeOwner == null || it.ownerId == scopeOwner }
                 val allInsurance = db.insuranceDao().getAllPoliciesList().filter { scopeOwner == null || it.ownerId == scopeOwner }
@@ -335,21 +371,21 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                 val valuesBySnap = allValues.groupBy { it.snapshotId }
 
                 val pack = ReportingAnalyticsEngine.buildComprehensivePack(
-                    trades = db.portfolioDao().tradeList(),
-                    receipts = db.portfolioDao().receipts().filter { r -> allAssets.any { it.id == r.assetId } },
-                    salarySlips = db.portfolioDao().slips().first().filter { scopeOwner == null || it.ownerId == scopeOwner },
+                    trades = db.portfolioDao().tradeList().filter { it.assetId in ids },
+                    receipts = db.portfolioDao().receipts().filter { r -> r.assetId in ids },
+                    salarySlips = if (filter != null) emptyList() else db.portfolioDao().slips().first().filter { scopeOwner == null || it.ownerId == scopeOwner },
                     snapshots = allSnapshots,
                     allValuesBySnapshot = valuesBySnap,
                     categories = allCategories,
                     assets = allAssets,
                     recurringFlows = allRecurring,
-                    loans = allLoans,
-                    creditCards = allCards,
-                    insurancePolicies = allInsurance,
-                    expenseBreakdowns = expenseBreakdowns,
-                    totalMonthlyExpense = totalMonthlyExpense,
-                    monthCashbackEarned = cashbackEarned,
-                    monthRefundsReceived = refundsReceived,
+                    loans = if (filter == null) allLoans else emptyList(),
+                    creditCards = if (filter == null) allCards else emptyList(),
+                    insurancePolicies = if (filter == null) allInsurance else emptyList(),
+                    expenseBreakdowns = if (filter == null) expenseBreakdowns else emptyList(),
+                    totalMonthlyExpense = if (filter == null) totalMonthlyExpense else 0.0,
+                    monthCashbackEarned = if (filter == null) cashbackEarned else 0.0,
+                    monthRefundsReceived = if (filter == null) refundsReceived else 0.0,
                     fireSettings = fireSettings,
                     timeGranularity = state.timeGranularity,
                     periodAId = pA,
@@ -363,7 +399,8 @@ class ReportsViewModel @JvmOverloads constructor(application: Application, priva
                     customSelectedAssetIds = state.customSelectedAssetIds,
                     targetAllocations = rebalanceTargetsRepository.targets.value
                 )
-                Pair(comparison, pack)
+                Pair(comparison, if (filter == null) pack else pack.copy(
+                    investmentCategory = filter.name, insights = emptyList()))
             }
 
             _uiState.update {
